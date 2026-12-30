@@ -205,9 +205,10 @@ def plate(B, chart, z, w=.36, h=.12, node='body_rear', out=.004):
 
 
 def wipers(B, w):
+    base = B.R['s1']                                                              # the lower edge of the windscreen; r0 and r1 count from there
     for x0, x1, r0, r1 in w['arms']:                                          # pivot -> tip in the screen chart, both sides of the car
         P, N = [], []
-        for t in np.linspace(0, 1, 9): p, n = B.at('screen', 6 - abs(x0 + (x1 - x0) * t), r0 + (r1 - r0) * t, -.006); s = 1 if x0 + (x1 - x0) * t > 0 else -1; P.append(p * [s, 1, 1]); N.append(n * [s, 1, 1])
+        for t in np.linspace(0, 1, 9): p, n = B.at('screen', 6 - abs(x0 + (x1 - x0) * t), base + r0 + (r1 - r0) * t, -.006); s = 1 if x0 + (x1 - x0) * t > 0 else -1; P.append(p * [s, 1, 1]); N.append(n * [s, 1, 1])
         V, F = sweep(P, N, .010, .012); B.geo.add('body_front', 'trim', V, F, mirror=False)
 
 

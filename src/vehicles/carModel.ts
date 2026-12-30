@@ -67,6 +67,7 @@ export class CarModel {
     this.anchors.size.set(W, H, L); at('cam_hood', this.anchors.hood); at('cam_cockpit', this.anchors.eye); this.anchors.hood.y += 0.06; u.roof.value = H * 0.885; u.size.value.set(W, L);
     const isPaint = (m: string) => m === 'paint', notPaint = (m: string) => m !== 'paint' && m !== 'plate' && m !== 'glass_light', add = (g: THREE.BufferGeometry, m: THREE.Material, inside = false) => { const x = new THREE.Mesh(g, m); x.castShadow = true; x.receiveShadow = true; this.body.add(x); if (inside) this.inside.push(x); return x; };
     this.paintMeshes = [add(melt([node('body_front')], isPaint), this.paint), add(melt([node('body_rear')], isPaint), this.paint, true)]; add(melt([node('body_front'), node('body_rear')], notPaint), this.solid, true); add(melt([node('cabin')]), this.solid, true); const gl = add(melt([node('glass')]), this.glass, true); gl.castShadow = false; gl.renderOrder = 3; const lens = add(melt([node('body_front'), node('body_rear')], n => n === 'glass_light'), this.skin.lens, true); lens.castShadow = false; lens.renderOrder = 4;
+    this.shelf = add(this.closeGap(this.paintMeshes[0].geometry), this.solid); this.shelf.visible = this.shelf.castShadow = false;
     this.extraSolid = new THREE.Mesh(new THREE.BufferGeometry(), this.solid); for (const x of [this.extraPaint, this.extraSolid]) { x.castShadow = true; this.body.add(x); this.inside.push(x); }
     for (const [n, left, front] of [['FL', true, true], ['FR', false, true], ['RL', true, false], ['RR', false, false]] as const) this.wheels.push({ at: at('wheel_' + n), r: front ? data.wheelRadiusF : data.wheelRadiusR, w: front ? data.wheelWidthF : data.wheelWidthR, left, front });
     this.calipers = new THREE.InstancedMesh(melt([wheels.getObjectByName('caliper')]), this.solid, 4); this.calipers.frustumCulled = false; this.group.add(this.calipers);
@@ -112,7 +113,15 @@ export class CarModel {
     this.skin.plateMap.needsUpdate = true;
   }
   /** 'cockpit' keeps only the bonnet, which the driver sees through the windscreen. */
-  setView(v: ViewId) { const inCar = v === 'cockpit'; for (const m of this.inside) m.visible = !inCar && m.userData.on !== false; this.spin.visible = this.calipers.visible = !inCar; for (const f of this.flames) f.userData.off = v !== 'chase'; this.cones.visible = !inCar; }
+  private shelf!: THREE.Mesh;
+  /** From the driver's seat you could look between the dashboard and the windscreen into the nose of a low car. This dark curtain hangs behind the dashboard, and seen from the seat it ends exactly at the rear edge of the bonnet. */
+  private closeGap(front: THREE.BufferGeometry) {
+    const p = front.attributes.position, e = this.anchors.eye, n = 13, half = this.anchors.size.x * 0.44, edge = Array.from({ length: n }, () => ({ z: -1e9, y: 0 })), v = new THREE.Vector3(), at: number[] = [], index: number[] = [];
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const k = Math.round((v.x / half + 1) / 2 * (n - 1)); if (k < 0 || k >= n || v.y < e.y - 0.4 || e.z - v.z < 0.45) continue; if (v.z > edge[k].z) { edge[k].z = v.z; edge[k].y = v.y; } }
+    for (let k = 0; k < n; k++) { const x = (k / (n - 1) * 2 - 1) * half, g = edge[k].z > -1e8 ? edge[k] : { z: e.z - 0.8, y: e.y - 0.25 }; const ahead = e.z - g.z, far = Math.max(1.12, ahead + 0.02), r = far / ahead, u = e.x + (x - e.x) * r, top = e.y + (g.y - e.y) * r + 0.006; at.push(u, top - 0.4, e.z - far, u, top, e.z - far); if (k) { const a = k * 2; index.push(a - 2, a, a - 1, a, a + 1, a - 1); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setIndex(index); g.computeVertexNormals(); return melt([new THREE.Mesh(g, new THREE.MeshBasicMaterial({ name: 'interior' }))]);
+  }
+  setView(v: ViewId) { const inCar = v === 'cockpit'; this.shelf.visible = inCar; for (const m of this.inside) m.visible = !inCar && m.userData.on !== false; this.spin.visible = this.calipers.visible = !inCar; for (const f of this.flames) f.userData.off = v !== 'chase'; this.cones.visible = !inCar; }
 
   update(dt: number, p: CarPose) {
     const u = this.u; this.blink = (this.blink + dt) % 0.8; const lit = this.blink < 0.4 ? 1 : 0; u.brake.value += ((p.brake ? 1 : 0) - u.brake.value) * Math.min(1, dt * 30 + (dt === 0 ? 1 : 0)); u.rev.value = p.reverse ? 1 : 0; u.indL.value = lit && (p.signal === -1 || p.signal === 2) ? 1 : 0; u.indR.value = lit && (p.signal === 1 || p.signal === 2) ? 1 : 0; u.tail.value = p.headlights ? 1 : 0.1; if (this.spot) { this.spot.intensity = p.headlights ? 260 * this.beam : 0; this.spot.distance = 90 + this.beam * 14; }

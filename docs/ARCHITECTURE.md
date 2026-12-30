@@ -1,6 +1,6 @@
 # Floppa Highway 7: how it is built, and the rules for working on it
 
-A browser game: thread through night traffic on a wet Tokyo-style ring expressway, build near-miss combos, tune 24 cars.
+A browser game: thread through night traffic on a wet Tokyo-style ring expressway, build near-miss combos, tune 35 cars.
 three.js 0.188 (`WebGPURenderer` + TSL node materials, automatic WebGL 2 fallback), Vite, TypeScript, Preact + signals.
 The full wish list is `CLAUDE.md` (sections 2 to 5). This file says how we do it here. Where they differ, this file wins.
 

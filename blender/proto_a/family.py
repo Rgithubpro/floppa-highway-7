@@ -74,8 +74,16 @@ import more; R.update(more.recipes(globals()))                      # the second
 lin = lambda v, P: float(np.interp(v, *zip(*sorted(P))))
 
 
+def finer(S, Y=lambda y: y, Z=lambda y, z: z):
+    """Small things that every car has: a fuel flap, turn signals in the front flanks and red reflectors in the rear ones."""
+    r = .058; S['stamps'] += [dict(region='fuel', chart='side', over=['side'], seg=1, pts=[(Y(-1.56) + r * math.cos(a), Z(-1.56, .815) + r * math.sin(a)) for a in np.linspace(0, 2 * math.pi, 14, endpoint=False)]),
+        dict(region='markF', chart='side', any=True, node='body_front', mat='light_ind_R', over=['bumperF', 'fender'], pts=[(Y(1.80), Z(1.8, .515), .3), (Y(1.90), Z(1.8, .515), .3), (Y(1.89), Z(1.8, .537), .3), (Y(1.80), Z(1.8, .537), .3)]),
+        dict(region='markR', chart='side', any=True, mat='light_tail', over=['bumperR', 'side'], pts=[(Y(-1.98), Z(-1.9, .515), .3), (Y(-1.86), Z(-1.9, .515), .3), (Y(-1.86), Z(-1.9, .537), .3), (Y(-1.98), Z(-1.9, .537), .3)])]
+    return S
+
+
 def derive(id):
-    if id == 'miraz': return copy.deepcopy(BASE)
+    if id == 'miraz': return finer(copy.deepcopy(BASE))
     L, W, H, WB, roof, o = R[id]; S = copy.deepcopy(BASE); S['id'] = id; over = L - WB; fo = over * o.get('fo', .475); ro = over - fo; h = WB / 2; lift = o.get('lift', 0); zs = o.get('z', (1,) * 5); cab = o.get('cab', 0)
     k = min(.40, fo * .6); kr = min(.40, ro * .6); YP = [(-2.24, -h - ro), (-1.675, -h - kr), (-1.275, -h), (0, 0), (1.275, h), (1.675, h + k), (2.145, h + fo)]
     Y = lambda y: lin(y, YP) if -2.24 <= y <= 2.145 else (y if abs(y) > 2.4 else (Y(2.145) + y - 2.145 if y > 0 else Y(-2.24) + y + 2.24))
@@ -124,6 +132,7 @@ def derive(id):
     if o.get('sidepipe'): pass
     f = S['fins']; f.update(y0=Y(f['y0']), y1=Y(f['y1']), z0=Z(-2, f['z0']), z1=Z(-2, f['z1'])); S['plates'] = (Z(2.1, .33 if o.get('mouth') not in ('band', 'tall') else .42), Z(-2.2, .59))
     c = S['cabin']; gz = Z(-.38, 1.307) / 1.307; c.update(base=(C(c['base'][0]), Z(.5, c['base'][1])), seat=(C(c['seat'][0]), c['seat'][1] * (gz if gz > 1 else .85) + lift * .7), rear=C(c['rear']), eye=c['eye'] * gz, shelf=(C(-.95), Y(-1.9) if est else C(-1.7), Z(-1.2, .87)), floor=.17 + lift)
+    finer(S, Y, Z)
     if o.get('extra'): o['extra'](S, dict(Y=Y, C=C, Z=Z, sx=sx, L=L, W=W, H=H, WB=WB, o=o))   # last word for a recipe: change or add anything
     return S
 

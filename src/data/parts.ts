@@ -56,7 +56,7 @@ export const CATEGORIES: readonly { id: string; name: string; groups: readonly {
   { id: 'cabin', name: 'CABIN', groups: [{ kind: 'cabin', field: 'cabin', name: 'Interior' }, { kind: 'trim', field: 'trim', name: 'Leather' }, { kind: 'gauges', field: 'gauges', name: 'Gauges' }, { kind: 'charm', field: 'charm', name: 'Mirror charm' }] },
   { id: 'sound', name: 'SOUND', groups: [{ kind: 'exhaust', field: 'exhaust', name: 'Exhaust' }, { kind: 'blowoff', field: 'blowoff', name: 'Blow-off valve' }, { kind: 'horn', field: 'horn', name: 'Horn' }] },
 ];
-export const canHaveRoofBox = (car: string) => ['nordhaus', 'boreal', 'piko', 'mochi'].includes(car.split('_')[0]);
+export const canHaveRoofBox = (car: string) => ['nordhaus', 'boreal', 'piko', 'mochi', 'hako'].includes(car.split('_')[0]);
 
 /** Complete looks for a car. The price covers the car (if you don't own it) and all its parts, at a discount. */
 export interface FullBuild { id: string; name: string; car: string; blurb: string; build: Partial<Build>; parts: PartKind[] }

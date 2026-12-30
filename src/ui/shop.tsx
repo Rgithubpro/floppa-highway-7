@@ -15,7 +15,7 @@ import { Bar, Btn, Coins, Cr, Dialog, Icon, TopBar, go, useKeys } from './kit.ts
 
 type Tab = 'cars' | 'limited' | 'builds' | 'parts' | 'custom';
 const TAB_NAMES: [Tab, string][] = [['cars', 'Cars'], ['limited', 'Limited Market'], ['builds', 'Builds and packs'], ['parts', 'Parts'], ['custom', 'Custom order']];
-const FAMILIES: [string, RegExp][] = [['All', /./], ['Kei and hatch', /KEI|HATCH/], ['Sedans and wagons', /SEDAN|WAGON/], ['Coupes and GT', /SPORT COUPE|TOURER|ICON|SUPER COUPE|JDM|ROADSTER|BOXY/], ['Muscle', /MUSCLE|FRONT V10/], ['SUV', /SUV/], ['Super and hyper', /SUPERCAR|MID-ENGINE|HYPER/], ['Track', /TRACK|RACER|HOMOLOGATION/]];
+const FAMILIES: [string, RegExp][] = [['All', /./], ['Kei and hatch', /KEI|HATCH/], ['Sedans and wagons', /SEDAN|WAGON/], ['Coupes and GT', /SPORT COUPE|TOURER|REAR-ENGINE|SUPER COUPE|JDM|LIGHTWEIGHT|ROTARY|ALL-WHEEL|BOXY|FRONT V12/], ['Muscle', /MUSCLE|FRONT V10/], ['SUV', /SUV/], ['Super and hyper', /SUPERCAR|MID-ENGINE|HYPER|WEDGE|TURBO ICON/], ['Track', /TRACK|RACER|HOMOLOGATION/]];
 /** The one and only selection. `id` means something else per tab, see `describe`. */
 const selected = signal<{ tab: Tab; id: string }>({ tab: 'cars', id: '' });
 const order = signal({ car: 'regent', paint: 'cobalt', wheels: 'mesh', kit: 'street' });

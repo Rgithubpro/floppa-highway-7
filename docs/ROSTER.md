@@ -29,3 +29,14 @@ Dimensions: length x width x height, wheelbase, in metres. Every car must be rec
 | `arroyo` | ARROYO T2 | CLASSIC MUSCLE | 4.90 x 1.95 x 1.32, 2.80 | Late-sixties muscle. Long flat bonnet with scoop, hidden headlights in a full-width black grille, coke-bottle hips, buttressed rear window |
 | `hibana` | HIBANA RX | GT RACER | 4.60 x 1.98 x 1.12, 2.68 | Mid-engine racing car for the road. Deep front splitter, dive planes, roof scoop, naked rear with visible vents, six small exhausts, tall wing |
 | `volta` | VOLTA E | ELECTRIC SEDAN | 4.97 x 1.97 x 1.38, 2.90 | Silent electric fastback saloon. One-bow glass roof, no grille, full-width light bars front and rear, flush handles, aero wheels |
+| `wren` | WREN 120 | LIGHTWEIGHT | 3.79 x 1.72 x 1.12, 2.30 | Tiny mid-engine two-seater. Round lamps, big side scoops, slats over the engine |
+| `tsubame` | TSUBAME R | ROTARY COUPE | 4.28 x 1.76 x 1.23, 2.42 | Soft nineties rotary coupe. Flush slim lamps, oval mouth, round rear window, light bar |
+| `kazan` | KAZAN R4 | ALL-WHEEL-DRIVE COUPE | 4.60 x 1.79 x 1.36, 2.66 | Square-shouldered all-wheel-drive coupe. Box lamps, high grille band, four round tail lights |
+| `fornace` | FORNACE 40 | TURBO ICON | 4.36 x 1.97 x 1.12, 2.45 | Eighties turbo icon. Light bar, three slots in each door, louvred rear window, four middle pipes |
+| `cuneo` | CUNEO V12 | SEVENTIES WEDGE | 4.14 x 2.00 x 1.07, 2.45 | Seventies wedge. Low nose, wide louvres, tall side intakes, short tail |
+| `soprano` | SOPRANO GT | FRONT V12 | 4.66 x 1.97 x 1.28, 2.72 | Front V12. Very long bonnet with two vents, cabin far back, gills behind the front wheels |
+| `kohle` | KOHLE GT | TRACK GRAND TOURER | 4.70 x 2.01 x 1.29, 2.63 | Track grand tourer. Vented bonnet, upright grille, gills, satin paint, swan-neck wing |
+| `zefiro` | ZEFIRO V12 | ART HYPERCAR | 4.60 x 2.04 x 1.17, 2.79 | Hand-made hypercar. Four round lamps, glass bubble far forward, four stacked pipes in the middle |
+| `fjellrav` | FJELLRAV R | NORDIC HYPERCAR | 4.61 x 2.03 x 1.21, 2.70 | The fastest car. Blade lamps, two long slots in the doors, wide mouth, one wide pipe |
+| `peregrin` | PEREGRIN VX | TRACK HYPERCAR | 4.50 x 1.92 x 1.06, 2.50 | Teardrop cabin between open-looking wheels, large openings in the nose, revs to 11,000 |
+| `hako` | HAKO 660 | KEI VAN | 3.40 x 1.48 x 1.89, 2.45 | Kei van. One tall box on tiny wheels, two grilles, roof box |

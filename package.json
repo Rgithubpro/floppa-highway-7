@@ -1,0 +1,36 @@
+{
+  "name": "floppa-highway-7",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "server": "node server/server.mjs",
+    "start": "node server/server.mjs"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^6.0.1",
+    "@pmndrs/assets": "^1.7.0",
+    "@preact/signals": "^2.12.0",
+    "peerjs": "^1.5.5",
+    "preact": "^11.3.0",
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
+    "@gltf-transform/core": "^4.5.1",
+    "@gltf-transform/functions": "^4.5.1",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "playwright-core": "^1.66.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

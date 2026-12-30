@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.vite/
+*.log
+/shots/
+/blender/out/
+*.blend1
+/server/data/
+blender/__pycache__/
+blender/proto_b/
+blender/proto_c/
+**/__pycache__/
+server/data/

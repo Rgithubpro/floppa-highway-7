@@ -1,0 +1,12 @@
+// Holds the REV button for every exhaust in a real browser and measures what comes out: loudness, how bright it is (spectral centre) and how many bangs follow.
+//   node tools/sound.mjs [--port=4000] [car ...]
+import { chromium } from 'playwright-core';
+const port = process.argv.find(a => a.startsWith('--port='))?.slice(7) ?? 5173, cars = process.argv.slice(2).filter(a => !a.startsWith('--')), browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--use-angle=d3d11', '--autoplay-policy=no-user-gesture-required'] });
+await Promise.all((cars.length ? cars : ['miraz', 'brawler', 'strato']).map(async car => {
+  const page = await browser.newPage(); await page.goto(`http://localhost:${port}/index.html?test&go=garage&car=${car}&quality=low`); await page.waitForFunction(() => window.ready, null, { timeout: 90000 }); await page.mouse.click(400, 300);
+  const rows = await page.evaluate(async ([car, order]) => {
+    const { audio } = await import('/src/audio/audio.ts'), { carById } = await import('/src/data/cars.ts'), nap = ms => new Promise(r => setTimeout(r, ms)), out = []; audio.setVolumes({ master: 1, engine: 1, effects: 1, ambience: 0, music: 0, muted: false }); await nap(300); const c = audio.ctx, an = c.createAnalyser(); an.fftSize = 4096; an.smoothingTimeConstant = 0; audio.bus.master.connect(an); const F = new Float32Array(an.frequencyBinCount), T = new Float32Array(4096);
+    const hear = async ms => { let e = 0, n = 0, num = 0, den = 0, peaks = 0, was = 0; const end = performance.now() + ms; while (performance.now() < end) { an.getFloatFrequencyData(F); an.getFloatTimeDomainData(T); let s = 0; for (const x of T) s += x * x; const rms = Math.sqrt(s / T.length); e += rms; n++; for (let i = 2; i < F.length; i++) { const p = 10 ** (F[i] / 10); num += p * i * c.sampleRate / 4096; den += p; } if (rms > was * 1.35 && rms > 0.02) peaks++; was = rms; await nap(40); } return { loud: +(e / n).toFixed(3), hz: Math.round(num / den), bangs: peaks }; };
+    for (const x of order) { audio.rev(true, carById(car).sound, x, 'soft'); await nap(700); const up = await hear(900); audio.rev(false); const down = await hear(1200); out.push({ exhaust: x, 'loud on gas': up.loud, 'centre Hz': up.hz, 'loud off gas': down.loud, 'centre Hz off': down.hz, 'jumps off gas': down.bangs }); await nap(900); } return out;
+  }, [car, (process.argv.find(a => a.startsWith('--order='))?.slice(8) ?? 'stock,sport,race,antilag,pops,valve').split(',')]); console.log(car); console.table(rows);
+})); await browser.close();

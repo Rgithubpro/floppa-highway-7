@@ -1,0 +1,15 @@
+// Which shaders take long to prepare? Lists the slowest pipelines of one road, measured one at a time so they do not wait for each other.
+//   PORT=8790 node tools/shaders.mjs [region|loop|bay] [--top=16]
+import { chromium } from 'playwright-core';
+const map = process.argv[2] ?? 'region', top = +(process.argv.find(a => a.startsWith('--top='))?.slice(6) ?? 16), b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-gpu-shader-disk-cache'] }), p = await b.newPage({ viewport: { width: 1280, height: 720 } });
+await p.addInitScript(() => {
+  const D = GPUDevice.prototype, mod = D.createShaderModule, src = new WeakMap(), list = window.__pipes = []; D.createShaderModule = function (d) { const m = mod.call(this, d); src.set(m, d.code); return m; };
+  for (const name of ['createRenderPipeline', 'createRenderPipelineAsync']) { const own = D[name]; D[name] = function (d) { list.push({ device: this, d, code: src.get(d.fragment?.module) ?? '', vert: src.get(d.vertex.module) ?? '', at: performance.now() }); return own.call(this, d); }; }
+});
+await p.goto(`http://localhost:${process.env.PORT ?? 8790}/?test&go=menu&map=${map}&quality=high`); await p.waitForFunction(() => window.ready, null, { timeout: 90000 });
+const r = await p.evaluate(async top => {
+  // A changed comment is not enough to get past the cache, so add a constant that is really used.
+  const seen = new Set(), out = []; let n = 0; for (const x of window.__pipes) { const key = x.code + x.vert + JSON.stringify(x.d.fragment?.targets ?? []); if (seen.has(key)) continue; seen.add(key); const salt = `\nfn salt_${++n}() -> f32 { return ${n}.5; }\n`; let d = { ...x.d }; try { const vm = x.device.createShaderModule({ code: x.vert + salt }); d.vertex = { ...d.vertex, module: vm }; if (d.fragment) d.fragment = { ...d.fragment, module: x.code === x.vert ? vm : x.device.createShaderModule({ code: x.code.replace(/fn main\(([\s\S]*?)\)([^{]*)\{/, (m, a, c) => `fn main(${a})${c}{ var salted_${n} : f32 = ${1 + n / 1e6}; salted_${n} = salted_${n} * 2.0;`) + salt }) }; } catch { continue; } const t = performance.now(); await x.device.createRenderPipelineAsync(d).catch(() => 0); out.push({ ms: performance.now() - t, name: x.d.label ?? '', frag: x.code.length, vert: x.vert.length, tex: (x.code.match(/textureSample|textureLoad/g) ?? []).length, noise: (x.code.match(/mx_\w+/g) ?? []).length, loops: (x.code.match(/\bfor\s*\(|\bloop\b|\bwhile\b/g) ?? []).length }); }
+  out.sort((a, b) => b.ms - a.ms); return { total: out.reduce((a, x) => a + x.ms, 0), n: out.length, all: window.__pipes.length, top: out.slice(0, top) };
+}, top);
+console.log(`${map}: ${r.all} pipelines made, ${r.n} different, ${r.total.toFixed(0)} ms one after another`); for (const x of r.top) console.log(`${x.ms.toFixed(0).padStart(6)} ms  ${x.name.slice(0, 60).padEnd(60)} fragment ${x.frag}, vertex ${x.vert}, ${x.tex} texture reads, ${x.noise} noise calls, ${x.loops} loops`); await b.close();

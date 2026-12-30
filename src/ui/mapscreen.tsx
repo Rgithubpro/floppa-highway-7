@@ -1,0 +1,56 @@
+// The big map: land, sea and roads of the region, with places to filter, look at and travel to. Drag to move, wheel or two fingers to zoom.
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { audio } from '../audio/audio.ts';
+import { clamp, fmt } from '../core/math.ts';
+import { carById, fullName } from '../data/cars.ts';
+import { game, hud } from '../game/api.ts';
+import * as S from '../meta/store.ts';
+import { POI_COLORS, ROAD_COLORS, type Poi, type PoiKind, mapData } from '../world/mapData.ts';
+import { NX, NZ, SEA, X0, X1, Z0, Z1, land, outside } from '../world/region/net.ts';
+import { Btn, Cr, Icon } from './kit.tsx';
+import { roadPaths } from './minimap.tsx';
+import { Numbers } from './shop.tsx';
+
+const NAMES: Record<PoiKind, string> = { garage: 'Garages', dealer: 'Dealerships', sale: 'Cars for sale', photo: 'Photo spots', radar: 'Speed cameras', sprint: 'Events', treasure: 'Hidden cars' }, SIGN: Record<PoiKind, string> = { garage: '⌂', dealer: '★', sale: 'CR', photo: '◎', radar: '⚡', sprint: '⚑', treasure: '?' };
+const LABELS: [string, number, number][] = [['KITAMI', -2580, 0], ['KUROMINE 400 m', -5750, 330], ['SHIRASE COAST', -4500, -2700], ['LAKE MISORA', -4150, 1450], ['RING EXPRESSWAY', 0, 0], ['HARBOUR', -900, -2620]];
+let picture: HTMLCanvasElement | null = null;
+/** The land seen from above, with light from the north-west. */
+function relief() {
+  if (picture) return picture; const w = NX >> 1, h = NZ >> 1, c = picture = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d')!, img = g.createImageData(w, h), mix = (a: number[], b: number[], t: number) => a.map((v, i) => v + (b[i] - v) * clamp(t));
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = Math.min(NZ - 3, j * 2) * NX + Math.min(NX - 3, i * 2), y = land[k], dx = land[k + 2] - y, dz = land[k + 2 * NX] - y, light = clamp(0.72 + (dx + dz) * 0.045, 0.32, 1.35); const city = X0 + i * 2 * 5 > -2100 && outside(X0 + i * 10, Z0 + j * 10) < 14; let col = city ? [62, 64, 66] : y < SEA ? mix([38, 84, 104], [18, 45, 66], (SEA - y) / 12) : y < SEA + 1.2 ? [176, 160, 118] : y < 26 ? mix([112, 128, 78], [78, 104, 62], (y + 9) / 35) : y < 330 ? mix([62, 92, 56], [96, 96, 78], (y - 26) / 300) : mix([120, 118, 108], [232, 236, 240], (y - 330) / 70); if (y >= SEA && !city) col = col.map(v => v * light); const o = (j * w + i) * 4; img.data[o] = col[0]; img.data[o + 1] = col[1]; img.data[o + 2] = col[2]; img.data[o + 3] = 255; }
+  g.putImageData(img, 0, 0); return c;
+}
+export function BigMap() {
+  const at = useRef<HTMLCanvasElement>(null), view = useRef({ x: hud.x, z: hud.z, k: 0.16 }), [off, setOff] = useState<Set<PoiKind>>(new Set()), [pick, setPick] = useState<Poi | null>(null), close = () => { audio.ui('back'); game.pause(false); }, found = S.save.value.found, data = mapData(hud.mapId), offRef = useRef(off), pickRef = useRef(pick); offRef.current = off; pickRef.current = pick;
+  const shown = (p: Poi) => !offRef.current.has(p.kind) && (p.kind !== 'treasure' || !!found[p.id]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (['Escape', 'KeyN'].includes(e.code)) { e.preventDefault(); e.stopPropagation(); close(); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, []);
+  useEffect(() => {
+    const c = at.current!, g = c.getContext('2d')!, V = view.current, touch = new Map<number, { x: number; y: number }>(); let job = 0, moved = 0;
+    const draw = () => {
+      job = 0; const d = Math.min(2, devicePixelRatio), w = c.clientWidth, h = c.clientHeight; if (c.width !== Math.round(w * d)) c.width = Math.round(w * d); if (c.height !== Math.round(h * d)) c.height = Math.round(h * d); const X = (x: number) => (x - V.x) * V.k + w / 2, Y = (z: number) => (z - V.z) * V.k + h / 2;
+      g.setTransform(d, 0, 0, d, 0, 0); g.fillStyle = '#10202b'; g.fillRect(0, 0, w, h); if (hud.mapId === 'region') { g.fillStyle = '#3e4042'; g.fillRect(X(X1), Y(-2650), 9e3, 9e3); g.imageSmoothingQuality = 'high'; g.drawImage(relief(), X(X0), Y(Z0), (X1 - X0) * V.k, (Z1 - Z0) * V.k); }
+      g.save(); g.translate(w / 2, h / 2); g.scale(V.k, V.k); g.translate(-V.x, -V.z); g.lineJoin = g.lineCap = 'round'; const list = roadPaths(hud.mapId); for (const r of list) { g.strokeStyle = 'rgba(8,10,12,.75)'; g.lineWidth = Math.max(r.wide, 3.4 / V.k) + 2.6 / V.k; g.stroke(r.path); } for (const r of list) { g.strokeStyle = r.color; g.lineWidth = Math.max(r.wide * 0.8, 3 / V.k); g.setLineDash(r.color === ROAD_COLORS.dirt ? [18, 14] : []); g.stroke(r.path); } g.restore(); g.setLineDash([]);
+      g.textAlign = 'center'; g.textBaseline = 'middle'; if (hud.mapId === 'region') for (const [t, x, z] of LABELS) { g.font = '700 17px "Barlow Condensed"'; g.lineWidth = 4; g.strokeStyle = 'rgba(8,10,12,.7)'; g.strokeText(t, X(x), Y(z)); g.fillStyle = '#f3efe4'; g.fillText(t, X(x), Y(z)); }
+      for (const p of data.pois) { if (!shown(p)) continue; const x = X(p.x), y = Y(p.z), on = pickRef.current?.id === p.id, r = on ? 17 : 13; g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = found[p.id] || p.kind === 'garage' || p.kind === 'dealer' ? POI_COLORS[p.kind] : '#20262b'; g.fill(); g.lineWidth = on ? 4 : 2.5; g.strokeStyle = on ? '#fff' : found[p.id] ? '#0b0d10' : POI_COLORS[p.kind]; g.stroke(); g.fillStyle = g.fillStyle === '#20262b' ? POI_COLORS[p.kind] : '#0b0d10'; g.font = `800 ${r}px "Barlow Condensed"`; g.fillText(SIGN[p.kind], x, y + 0.5); }
+      g.save(); g.translate(X(hud.x), Y(hud.z)); g.rotate(hud.heading); g.fillStyle = '#ffb12e'; g.strokeStyle = '#0b0d10'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, -15); g.lineTo(11, 12); g.lineTo(0, 7); g.lineTo(-11, 12); g.closePath(); g.stroke(); g.fill(); g.restore();
+    }, again = () => { if (!job) job = requestAnimationFrame(draw); }, zoom = (f: number, px: number, py: number) => { const w = c.clientWidth, h = c.clientHeight, x = (px - w / 2) / V.k + V.x, z = (py - h / 2) / V.k + V.z; V.k = clamp(V.k * f, 0.045, 1.6); V.x = x - (px - w / 2) / V.k; V.z = z - (py - h / 2) / V.k; again(); };
+    const down = (e: PointerEvent) => { c.setPointerCapture(e.pointerId); touch.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); moved = 0; }, move = (e: PointerEvent) => { const p = touch.get(e.pointerId); if (!p) return; const others = [...touch.entries()].filter(([id]) => id !== e.pointerId); if (others.length) { const q = others[0][1], a = Math.hypot(p.x - q.x, p.y - q.y), b = Math.hypot(e.offsetX - q.x, e.offsetY - q.y); if (a > 5) zoom(b / a, (q.x + e.offsetX) / 2, (q.y + e.offsetY) / 2); moved = 99; } else { V.x = clamp(V.x - (e.offsetX - p.x) / V.k, X0, 2600); V.z = clamp(V.z - (e.offsetY - p.y) / V.k, Z0, Z1); moved += Math.abs(e.offsetX - p.x) + Math.abs(e.offsetY - p.y); again(); } p.x = e.offsetX; p.y = e.offsetY; };
+    const up = (e: PointerEvent) => { touch.delete(e.pointerId); if (e.type !== 'pointerup' || moved > 7) return; const w = c.clientWidth, h = c.clientHeight; let best = 26, hit: Poi | null = null; for (const p of data.pois) { if (!shown(p)) continue; const d = Math.hypot((p.x - V.x) * V.k + w / 2 - e.offsetX, (p.z - V.z) * V.k + h / 2 - e.offsetY); if (d < best) { best = d; hit = p; } } if (hit) audio.ui('click'); setPick(hit); }, wheel = (e: WheelEvent) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0014), e.offsetX, e.offsetY); };
+    c.addEventListener('pointerdown', down); c.addEventListener('pointermove', move); c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up); c.addEventListener('wheel', wheel, { passive: false }); window.addEventListener('resize', again); c.addEventListener('redraw', again); (c as unknown as { zoomBy: (f: number) => void }).zoomBy = f => zoom(f, c.clientWidth / 2, c.clientHeight / 2); again(); void document.fonts?.ready.then(again);
+    return () => { cancelAnimationFrame(job); window.removeEventListener('resize', again); };
+  }, []);
+  useEffect(() => { at.current?.dispatchEvent(new Event('redraw')); }, [off, pick]);
+  const z = (f: number) => (at.current as unknown as { zoomBy: (f: number) => void }).zoomBy(f), sale = pick?.kind === 'sale' ? S.saleAt(pick.id) : null, best = pick ? S.save.value.best[`region:${pick.id}`] : 0, count = (k: PoiKind) => { const l = data.pois.filter(p => p.kind === k); return `${l.filter(p => found[p.id]).length}/${l.length}`; };
+  return <div class="bigmap"><canvas ref={at} aria-label="Map" />
+    <header><h2>{hud.mapId === 'region' ? 'Kitami region' : 'Map'}</h2><p>{Object.keys(found).length} of {data.pois.length} places found</p></header>
+    <nav aria-label="Show on the map">{(Object.keys(NAMES) as PoiKind[]).map(k => <button type="button" key={k} class={off.has(k) ? '' : 'on'} aria-pressed={!off.has(k)} onClick={() => { audio.ui('click'); const n = new Set(off); if (!n.delete(k)) n.add(k); setOff(n); }}><i style={{ background: POI_COLORS[k] }}>{SIGN[k]}</i>{NAMES[k]}<small>{count(k)}</small></button>)}</nav>
+    <div class="legend2">{([['highway', 'Expressway'], ['street', 'Street'], ['touge', 'Mountain pass'], ['coast', 'Coast road'], ['dirt', 'Dirt track']] as const).map(([k, n]) => <span key={k}><i style={{ background: ROAD_COLORS[k] }} />{n}</span>)}</div>
+    {pick && <section class="spot"><small>{NAMES[pick.kind]}</small><h3>{pick.name}</h3>{sale && <p>{fullName(carById(sale.car))}<br /><Cr v={sale.price} /> <s>{fmt(carById(sale.car).price)}</s></p>}{pick.kind === 'radar' && <p>{best ? `Your best: ${best} mph` : 'No speed set yet'}</p>}{pick.kind === 'sprint' && <p>{best ? `Your best: ${best.toFixed(1)} s` : 'From the valley to the summit, against the clock'}</p>}<Btn kind="go small" sound="open" onClick={() => game.travel(pick.x, pick.z, pick.heading)}>Travel here</Btn></section>}
+    <div class="zoom"><Btn label="Zoom in" onClick={() => z(1.5)}><Icon n="plus" /></Btn><Btn label="Zoom out" onClick={() => z(1 / 1.5)}>−</Btn></div><Btn kind="x" label="Close the map" sound="back" onClick={close}><Icon n="close" /></Btn></div>;
+}
+/** A car that stands for sale by the road: look, compare, buy. */
+export function Lot() {
+  const sale = S.saleAt(hud.place), car = carById(sale.car), own = S.owns(car.id), short = sale.price - S.save.value.credits, close = () => game.pause(false), buy = () => { if (S.buyUsed(hud.place)) audio.ui('reward'); };
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.code === 'Escape' || e.code === 'KeyX') { e.stopPropagation(); e.preventDefault(); close(); } }; window.addEventListener('keydown', k, true); return () => window.removeEventListener('keydown', k, true); }, []);
+  return <section class="lot" role="dialog" aria-label="Car for sale"><small>For sale · {car.cls}</small><h1>{car.name[0]} <em>{car.name[1]}</em></h1><p>{car.blurb}</p><Numbers c={car} compare /><p class="price"><Cr v={sale.price} /> <s>{fmt(car.price)}</s> <b>−{sale.off}%</b></p>{own ? <Btn kind="go" onClick={() => { S.selectCar(car.id); close(); }}>Drive this car</Btn> : <Btn kind="go" disabled={short > 0} sound="reward" onClick={buy}>Buy</Btn>}{!own && short > 0 && <p class="note">{fmt(short)} CR to go. Another car stands here tomorrow.</p>}<Btn kind="wide" sound="back" onClick={close}>Drive on</Btn></section>;
+}

@@ -64,7 +64,7 @@ possible, backwards-compatible addition to it (re-read the file right before edi
 | online | `src/net/`, `server/` |
 | feel and game loop | `src/game/`, `src/sim/` |
 Shared, change with care: `src/core/`, `src/data/`, `src/meta/`, `src/world/route.ts`, `src/world/part.ts`, `src/main.ts`, `docs/`.
-Models come from Blender (`docs/ASSETS.md`, `docs/ROSTER.md`, `docs/CARLIB.md`, `docs/COCKPIT.md`); that crew owns `blender/` and `public/models/{cars,cockpit.glb,wheels.glb,traffic.glb}` and is still at work: files may appear or improve while you build, so code against the contract and fall back quietly when a file or a node is missing.
+Models come from Blender (`docs/ASSETS.md`, `docs/ROSTER.md`). `src/vehicles/bodyParts.ts` makes the tuning parts to fit each body.
 You may write your own Blender scripts as `blender/<your module>_*.py` with output to `public/models/<your module>*.glb`. Blender: `"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup --python script.py -- args`.
 Textures you bake: a script in `tools/`, output in `public/textures/<module>/` as .webp or .png.
 

@@ -33,6 +33,8 @@ W/↑ gas · S/↓ brake · A D steer · Shift nitro · Space handbrake · C cam
 | `npm test` | the rules: driving, scoring, economy |
 | `node tools/play.mjs` | plays the game with real keys and clicks |
 | `node tools/net.mjs` | two browsers in one room (needs `npm start` running) |
+| `node tools/features.mjs` | test car, map filters and travel, car for sale, picture presets, logo |
+| `node tools/sounds.mjs` | revs every engine and exhaust and measures them |
 | `node tools/stalls.mjs [--webgl] [--phone]` | loading, freezes, frame rate and draw calls |
 | `node tools/buttons.mjs` | every button for a part you try on can be seen and pressed |
 | `node tools/shot.mjs name="go=drive&view=cockpit&auto&s=6400"` | screenshots |

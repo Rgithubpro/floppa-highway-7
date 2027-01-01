@@ -1,6 +1,6 @@
 # Car roster: design briefs
 
-All names and shapes are our own. "Think" only names the *kind* of car for proportions; never copy a real grille, badge or signature detail.
+All 40 bodies were drawn again from scratch on 1 January 2027 (`blender/cars/specs.py`, see `docs/ASSETS.md`). All names and shapes are our own. "Think" only names the *kind* of car for proportions; never copy a real grille, badge or signature detail.
 Dimensions: length x width x height, wheelbase, in metres. Every car must be recognisable by its silhouette alone.
 
 | id | Name | Class | L x W x H, WB | Brief |
@@ -24,6 +24,7 @@ Dimensions: length x width x height, wheelbase, in metres. Every car must be rec
 | `obsidian` | OBSIDIAN X | HYPERCAR | 4.60 x 2.05 x 1.20, 2.71 | Wide, muscular two-tone hypercar. C-shaped side line around the door, wide low nose (no horseshoe grille), eight-element thin lights, active rear wing |
 | `raijin` | RAIJIN RZ | JDM LEGEND | 4.52 x 1.86 x 1.27, 2.55 | Nineties Japanese turbo coupe. Rounded melted shape, long nose, bubble cabin, big hoop rear wing, four round tail lights |
 | `venomtail` | VENOMTAIL X10 | FRONT V10 | 4.46 x 1.98 x 1.24, 2.51 | Outrageous front V10. Endless bonnet with gills, side-exit exhaust in the sills, tiny cabin almost over the rear axle, double-bubble roof |
+| `akari` | AKARI RX | NIGHT HYPERCAR | 4.60 x 1.98 x 1.11, 2.70 | Jagged mid-engine night racer: blade lamps, naked rear, tall wing, neon lines on black. A normal car in the shop |
 | `suzaku` | SUZAKU 9 | LE MANS HOMOLOGATION | 4.80 x 2.00 x 1.10, 2.72 | Season pass car. Nineties endurance racer for the road: long tail, covered big front wings, canopy cabin, high multi-plane wing |
 | `heide` | HEIDE GT | BOXY CLASSIC | 4.35 x 1.70 x 1.37, 2.56 | Eighties boxy coupe. Upright three-box, four round headlights, box-flared arches, boot-lid wing |
 | `arroyo` | ARROYO T2 | CLASSIC MUSCLE | 4.90 x 1.95 x 1.32, 2.80 | Late-sixties muscle. Long flat bonnet with scoop, hidden headlights in a full-width black grille, coke-bottle hips, buttressed rear window |

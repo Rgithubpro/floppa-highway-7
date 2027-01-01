@@ -11,6 +11,7 @@ export const uTunnel = uniform(0);          // 0 outside .. 1 inside a tunnel, a
 export const uDusk = uniform(0);            // 0 night .. 1 dusk
 export const uDay = uniform(0);             // 0 night .. 1 daylight: lamps, windows and signs fade with it
 export const uFestive = uniform(1);
+export const uBeams = uniform(1);          // 0: no visible light in the air (setting)
 export const uSpeed = uniform(0);           // m/s
 export const uPlayer = uniform(new Vector3());
 export const uFogColor = uniform(new Color(0x171326));

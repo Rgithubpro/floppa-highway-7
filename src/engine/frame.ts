@@ -1,5 +1,5 @@
 import type { PerspectiveCamera } from 'three/webgpu';
-import type { ViewId } from '../core/types.ts';
+import type { TimeOfDay, ViewId } from '../core/types.ts';
 import type { Route } from '../world/route.ts';
 
 /** What every visual module gets each frame. Read only. */
@@ -10,8 +10,8 @@ export interface Frame {
   view: ViewId | 'menu' | 'photo'; camera: PerspectiveCamera;
   /** Height of the ground under the car; on the big loops always 0. */
   y: number;
-  /** 0 night .. 1 full daylight. Only the region has daylight. */
-  day: number; tod: 'morning' | 'day' | 'sunset' | 'night';
+  /** 0 night .. 1 full daylight. */
+  day: number; tod: TimeOfDay;
   /** Are there street lamps on this road? */
   lamps: boolean;
   /** Free roam: place on the ring expressway and distance to it. */

@@ -9,12 +9,14 @@ import { isFestive } from '../../core/settings.ts';
 import { settings } from '../../meta/store.ts';
 import { Builder, Chunks, M, type Mat, facadeMaterial, signMaterial, solidMaterial } from '../kit.ts';
 import type { WorldContext, WorldPart } from '../part.ts';
+import { grove } from '../region/flora.ts';
+import { steam } from '../steam.ts';
 import { board, loadAtlas, signRect } from '../structures/index.ts';
 
 const WALLS = [0x6b665d, 0x4c4a48, 0x7d766a, 0x565d64, 0x3f434a, 0x81705f, 0x5f5148];
 export function createCity({ scene, route, engine }: WorldContext): WorldPart {
   const { wall: W, oncoming: O } = route, far = O + W, solid = solidMaterial(), facade = facadeMaterial(), group = new THREE.Group(); scene.add(group); let chunks: Chunks, signs: THREE.Material, wheel: THREE.Group | null = null, train: THREE.Mesh | null = null; const festive = isFestive(settings.value);
-  const spot = { x: 0, z: 0 };
+  const spot = { x: 0, z: 0 }, trees: { x: number; y: number; z: number; h: number; kind: number }[] = [];
   /** One building. `near` is the side facing the road; w = depth away from the road, l = length along it. */
   const house = (f: Builder, b: Builder, g: Builder, s: number, side: number, near: number, w: number, l: number, y0: number, h: number, look: [number, number, number], id: number, sec: Section) => {
     if (route.keepOff) { route.place(s, near + side * w / 2, spot); if (side < 0 && route.keepOff(spot.x, spot.z, Math.max(w, l) / 2 + 3)) return; }
@@ -28,7 +30,7 @@ export function createCity({ scene, route, engine }: WorldContext): WorldPart {
     }
   };
   const billboard = (b: Builder, g: Builder, s: number, side: number, near: number, id: number) => { if (side < 0 && route.keepOff) { route.place(s, near - 6, spot); if (route.keepOff(spot.x, spot.z, 12) || route.open(s) || route.open(s + 30)) return; } const n = 'ad' + Math.floor(hash01(id, 21) * 8), q = signRect(n), h = n === 'ad5' || n === 'ad6' ? 11 : 6.5, w = h * q[4], d = near + side * (w / 2 + 0.5), y = 10 + hash01(id, 22) * 5; board(g, n, s, d, y, h, 2.6, side * -0.32); b.box(s + 0.8, d, y - h / 2 - 0.2, y + h / 2 + 0.2, w * 0.96, 0.3, M.black); for (const k of [-0.3, 0.3]) b.box(s + 1.2, d + k * w, -9, y - h / 2, 0.4, 0.4, M.paintSteel); };
-  const tree = (b: Builder, s: number, d: number, y: number, h: number, id: number, lit: boolean) => { if (route.keepOff && d < 0) { route.place(s, d, spot); if (route.keepOff(spot.x, spot.z, 4)) return; } b.bar([s, d, y], [s, d, y + h * 0.5], 0.16, M.bark, 5); for (let k = 0; k < 4; k++) b.blob(s + (hash01(id, k) - 0.5) * h * 0.4, d + (hash01(id, k, 2) - 0.5) * h * 0.4, y + h * (0.55 + 0.12 * k), h * (0.26 - 0.03 * k), k % 2 ? M.leaf : M.leaf2, id + k); if (lit) for (let k = 0; k < 26; k++) { const t = k * 2.4, u = k / 26, r = h * 0.3 * (1.05 - u * 0.75); b.box(s + Math.cos(t) * r, d + Math.sin(t) * r, y + h * (0.42 + u * 0.55), y + h * (0.42 + u * 0.55) + 0.09, 0.09, 0.09, k % 5 ? [0xffd9a0, 0.4, 0, 12] : [0xff5a3a, 0.4, 0, 10]); } };
+  const tree = (b: Builder, s: number, d: number, y: number, h: number, id: number, lit: boolean) => { if (route.keepOff && d < 0) { route.place(s, d, spot); if (route.keepOff(spot.x, spot.z, 4)) return; } const o = { x: 0, z: 0 }, city = route.sectionAt(s).city, r = hash01(id, 77); route.place(s, d, o); trees.push({ x: o.x, y: y - 0.1, z: o.z, h: h * 1.25, kind: city === 'oldtown' ? (r > 0.55 ? 2 : r > 0.2 ? 3 : 1) : city === 'waterfront' ? (r > 0.6 ? 4 : 1) : 1 }); h *= 1.15; if (lit) for (let k = 0; k < 26; k++) { const t = k * 2.4, u = k / 26, r = h * 0.3 * (1.05 - u * 0.75); b.box(s + Math.cos(t) * r, d + Math.sin(t) * r, y + h * (0.42 + u * 0.55), y + h * (0.42 + u * 0.55) + 0.09, 0.09, 0.09, k % 5 ? [0xffd9a0, 0.4, 0, 12] : [0xff5a3a, 0.4, 0, 10]); } };
   const build = (i: number, s0: number, s1: number): [Builder, THREE.Material, number?][] => {
     const f = new Builder(route, true), b = new Builder(route), g = new Builder(route, true), t = new Builder(route), sec = route.sectionAt((s0 + s1) / 2), ground = sec.kind === 'surface' ? -0.02 : sec.kind === 'trench' ? 7.6 : -9;
     if (sec.kind !== 'tunnel' && sec.kind !== 'bridge') for (const side of [-1, 1]) {
@@ -68,7 +70,7 @@ export function createCity({ scene, route, engine }: WorldContext): WorldPart {
     const low = route.sections.find(x => x.city === 'lowrise'); if (low) { const c = new Builder(route, true); for (let k = 0; k < 6; k++) for (const sd of [-1.4, 1.4]) c.quad([sd, 0.9, k * 20 - 60], [sd, 0.9, k * 20 - 41], [sd, 4, k * 20 - 41], [sd, 4, k * 20 - 60], [0xb8bcc0, 0.3, 0.4], [0, 0.6, 19, 3.7], [3, 1, 1, -1]); train = new THREE.Mesh(c.geometry(), facade); train.frustumCulled = false; group.add(train); }
   }
   return {
-    async load(progress) { signs = signMaterial(await loadAtlas()); farAway(); chunks = new Chunks(group, route, engine.preset.drawDistance + 100, build); await chunks.all(progress); },
+    async load(progress) { signs = signMaterial(await loadAtlas()); farAway(); const vents: [number, number, number, number, number][] = []; for (let s = 40, k = 0; s < route.length; s += 62 + hash01(k, 71) * 70, k++) { const sec = route.sectionAt(s), side = hash01(k, 72) > 0.5 ? 1 : -1; if (sec.kind === 'tunnel' || sec.kind === 'bridge' || sec.city === 'harbour') continue; const d = side < 0 ? -W - 3.4 : far + 3.4; route.place(s, d, spot); if (side < 0 && route.keepOff?.(spot.x, spot.z, 5)) continue; vents.push([spot.x, sec.kind === 'surface' ? 0 : -3, spot.z, 3.2 + hash01(k, 73) * 2.4, sec.lamp === 'led' ? 1 : 0]); } group.add(steam(vents)); chunks = new Chunks(group, route, engine.preset.drawDistance + 100, build); await chunks.all(progress); group.add(grove(trees)); },
     update(f) { chunks.update(f); if (wheel) wheel.children[0].rotation.z = f.time * 0.03; if (train) { const x = route.sections.find(q => q.city === 'lowrise')!, u = x.from + mod(f.time * 24, x.to - x.from + 300) - 150, o = { x: 0, z: 0 }, h = route.place(u, far + 13.5, o); train.position.set(o.x, -2.2, o.z); train.rotation.y = -h; train.visible = u > x.from + 60 && u < x.to - 60; } },
     dispose() { chunks.dispose(); group.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); group.removeFromParent(); },
   };

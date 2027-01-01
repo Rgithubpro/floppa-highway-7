@@ -4,11 +4,12 @@ import { abs, attribute, positionViewDirection, normalView, uv } from 'three/tsl
 import { hash01 } from '../../core/math.ts';
 import { DETAIL_LAYER } from '../../engine/frame.ts';
 import { LAMP_COLORS, TUNNEL_COLOR, TUNNEL_LIGHT_LENGTH, TUNNEL_LIGHT_STEP, TUNNEL_LIGHT_Y, field } from '../../engine/lightField.ts';
-import { uDay } from '../../engine/uniforms.ts';
+import { uBeams, uDay } from '../../engine/uniforms.ts';
 import { noVelocity } from '../../engine/engine.ts';
 import type { Section } from '../../core/types.ts';
 import { Builder, Chunks, M, type Mat, signMaterial, solidMaterial } from '../kit.ts';
 import type { WorldContext, WorldPart } from '../part.ts';
+import { grove } from '../region/flora.ts';
 import SIGNS from '../signs.json';
 
 export const signRect = (n: string) => (SIGNS as unknown as Record<string, [number, number, number, number, number]>)[n];
@@ -18,8 +19,8 @@ export async function loadAtlas() { if (!atlas) { const t = atlas = await new TH
 export function board(b: Builder, name: string, s: number, d: number, y: number, h: number, bright: number, turn = 0) { const r = signRect(name), w = h * r[4], a = Math.sin(turn) * w / 2, c = Math.cos(turn) * w / 2; b.quad(b.at(s - a, d - c, y - h / 2), b.at(s + a, d + c, y - h / 2), b.at(s + a, d + c, y + h / 2), b.at(s - a, d - c, y + h / 2), M.white, [r[0], r[1], r[2], r[3]], [bright, 0, 0, 0]); }
 
 export function createStructures({ scene, route, engine }: WorldContext): WorldPart {
-  const { wall: W, edge: E, median, oncoming: O } = route, far = O + W, mid = W + median / 2, tunnelY = 6.4; let chunks: Chunks;
-  const cone = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }); cone.colorNode = (attribute('tone', 'vec3') as any).mul((uv() as any).y.pow(2.2)).mul(abs((normalView as any).dot(positionViewDirection)).pow(1.5)).mul(0.055).mul(field.power).mul((uDay as any).oneMinus()); cone.mrtNode = noVelocity();
+  const { wall: W, edge: E, median, oncoming: O } = route, far = O + W, mid = W + median / 2, tunnelY = 6.4; let chunks: Chunks, hedge: THREE.Group | null = null; const ivy: { x: number; y: number; z: number; h: number; kind: number }[] = [], leafy = { x: 0, z: 0 };
+  const cone = new THREE.MeshBasicNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }); cone.colorNode = ((attribute('tone', 'vec3') as any).mul((uv() as any).y.pow(2.2)).mul(abs((normalView as any).dot(positionViewDirection)).pow(1.5)).mul(0.055).mul(field.power).mul((uDay as any).oneMinus()) as any).mul(uBeams); cone.mrtNode = noVelocity();
   const build = (i: number, s0: number, s1: number): [Builder, THREE.Material, number?][] => {
     const b = new Builder(route), detail = new Builder(route), sign = new Builder(route, true), beam = new Builder(route, true), secs = route.sections.map(x => ({ x, a: Math.max(s0, x.from), z: Math.min(s1, x.to) })).filter(r => r.z > r.a);
     // Where a slip road leaves, the left barrier has a gap.
@@ -32,7 +33,7 @@ export function createStructures({ scene, route, engine }: WorldContext): WorldP
         for (let s = Math.ceil(a / 4) * 4; s < z; s += 4) detail.box(s, mid, 0.95, 1.5, 0.28, 0.05, M.green);
         for (const [side, at] of [[-1, -W], [1, far]] as const) for (const [a, z] of side < 0 ? shut(A, Z) : [[A, Z]]) {
           if (x.kind === 'surface') { b.sweep([[at, 0], [at, 0.16], [at + side * 0.5, 0.16], [at + side * 3.5, 0.05]], a, z, M.concrete); b.sweep([[at + side * 0.25, 0.45], [at + side * 0.18, 0.56], [at + side * 0.25, 0.67], [at + side * 0.18, 0.78]], a, z, M.steel); for (let s = Math.ceil(a / 4) * 4; s < z; s += 4) b.box(s, at + side * 0.3, 0, 0.75, 0.1, 0.1, M.steel); }
-          else if (x.kind === 'trench') { b.sweep([[at, 0], [at + side * 0.12, 0.5], [at + side * 0.2, 0.55], [at + side * 1.0, 7.2], [at + side * 0.8, 7.2], [at + side * 0.8, 7.6], [at + side * 2.2, 7.6], [at + side * 14, 7.6]], a, z, M.stone); for (let s = Math.ceil(a / 8) * 8; s < z; s += 8) { b.box(s, at + side * 0.52, 0.2, 7.1, 0.5, 0.5, M.dark); const h = hash01(s, side, 4); if (h > 0.35) for (let k = 0; k < 3; k++) detail.blob(s + 4 + k, at + side * 0.75, 7.3 - h * k * 1.3, 0.75 + h * 0.6, k % 2 ? M.leaf2 : M.leaf, s + k, 0.9); } b.sweep([[at + side * 1.6, 7.6], [at + side * 1.6, 8.6]], a, z, M.paintSteel); }
+          else if (x.kind === 'trench') { b.sweep([[at, 0], [at + side * 0.12, 0.5], [at + side * 0.2, 0.55], [at + side * 1.0, 7.2], [at + side * 0.8, 7.2], [at + side * 0.8, 7.6], [at + side * 2.2, 7.6], [at + side * 14, 7.6]], a, z, M.stone); for (let s = Math.ceil(a / 8) * 8; s < z; s += 8) { b.box(s, at + side * 0.52, 0.2, 7.1, 0.5, 0.5, M.dark); const h = hash01(s, side, 4); if (h > 0.35) for (let k = 0; k < 3; k++) { const size = 1.9 + h * 1.5; route.place(s + 4 + k, at + side * 0.75, leafy); ivy.push({ x: leafy.x, y: 7.3 - h * k * 1.3 - size / 2, z: leafy.z, h: size, kind: 5 }); } } b.sweep([[at + side * 1.6, 7.6], [at + side * 1.6, 8.6]], a, z, M.paintSteel); }
           else {
             b.sweep([[at, 0], [at + side * 0.14, 0.28], [at + side * 0.3, 0.95], [at + side * 0.62, 0.95], [at + side * 0.62, -1.9], [at + side * 0.1, -2.4]], a, z, M.concrete);
             if (x.kind === 'bridge') { b.sweep([[at + side * 0.42, 1.55], [at + side * 0.5, 1.55]], a, z, M.steel); b.sweep([[at + side * 0.46, 1.5], [at + side * 0.46, 1.6]], a, z, M.steel); b.sweep([[at + side * 0.46, 1.2], [at + side * 0.46, 1.26]], a, z, M.steel); }
@@ -78,5 +79,5 @@ export function createStructures({ scene, route, engine }: WorldContext): WorldP
     for (const t of T) if (t >= a && t < z) { const up: Mat = [0x9fb2c4, 0.5, 0.2, 0.16]; for (const d of [-W - 1.9, far + 1.9]) { b.box(t, d, -12, top + 3, 3.0, 5, up); b.box(t, d, top + 3, top + 4.2, 1, 1, M.beacon); } for (const h of [16, 40, 62, top]) { b.box(t, mid, h, h + 3.2, far + W + 3, 3.4, up); b.box(t - 1.75, mid, h + 0.2, h + 0.5, far + W, 0.1, bulb); } }
   }
   const solid = solidMaterial(); let signs: THREE.Material;
-  return { async load(progress) { signs = signMaterial(await loadAtlas()); chunks = new Chunks(scene, route, engine.preset.drawDistance + 100, build); await chunks.all(progress); }, update(f) { chunks.update(f); }, dispose() { chunks.dispose(); } };
+  return { async load(progress) { signs = signMaterial(await loadAtlas()); chunks = new Chunks(scene, route, engine.preset.drawDistance + 100, build); await chunks.all(progress); if (ivy.length) scene.add(hedge = grove(ivy)); }, update(f) { chunks.update(f); }, dispose() { chunks.dispose(); hedge?.traverse(o => { if (o instanceof THREE.Mesh) o.geometry.dispose(); }); hedge?.removeFromParent(); } };
 }

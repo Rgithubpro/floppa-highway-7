@@ -2,6 +2,7 @@
 import { MPH, approach, clamp, damp } from '../core/math.ts';
 import type { DriveInput, Upgrades } from '../core/types.ts';
 import type { Route } from '../world/route.ts';
+import { FEEL, type Surface, type Wheel, wheel } from './surface.ts';
 
 export interface CarSpec {
   topMph: number; zeroTo100: number; brake: number; grip: number; nitroSeconds: number;
@@ -21,8 +22,10 @@ export function upgraded(base: CarSpec, up: Upgrades): CarSpec {
   };
 }
 
-export interface Assists { abs: boolean; tcs: boolean; steerAssist: number }
-export const fullAssists: Assists = { abs: true, tcs: true, steerAssist: 1 };
+export interface Assists { abs: boolean; tcs: boolean; steerAssist: number; /** 0 = the wheel follows at once, 1 = slow and smooth. */ turnIn?: number; /** Test car only. */ endlessNitro?: boolean }
+export const fullAssists: Assists = { abs: true, tcs: true, steerAssist: 1, turnIn: 0.3 };
+/** What nitro adds: a push of its own and a higher top speed. */
+export const NITRO = { top: 1.2, push: 0.85, refill: 1 / 45 };
 
 export class Car {
   s = 0; d = 0; speed = 0;            // m/s along the car
@@ -34,33 +37,47 @@ export class Car {
   shifting = 0;                       // seconds left of a gear change
   wheelspin = 0; locked = 0;          // 0..1, for sound, smoke and marks
   pitch = 0; roll = 0; heave = 0;     // radians and metres, from the suspension solver
-  private pitchV = 0; private rollV = 0; private heaveV = 0; private limiter = 0;
+  /** Front left, front right, rear left, rear right: the ground under each, blended over about a tenth of a second. */
+  wheels: [Wheel, Wheel, Wheel, Wheel] = [wheel(), wheel(), wheel(), wheel()]; soil = { grip: 1, drag: 0, bump: 0.05, pull: 0 };
+  private pitchV = 0; private rollV = 0; private heaveV = 0; private limiter = 0; private lifted = 0;
   backfired = false; shifted: 0 | 1 | -1 = 0; wallHit = 0; wallSide: -1 | 1 = 1;     // set for one step
 
   spec: CarSpec;
   constructor(spec: CarSpec) { this.spec = spec; }
   get mph() { return Math.abs(this.speed) * MPH; }
 
-  static maxYawRate(speed: number, grip: number) { const v = Math.abs(speed); return Math.min(v / 6.5, grip / Math.max(v, 1)); }
+  /** Fastest turn. The faster, the more the air presses the car down, so lane cuts stay quick at 200 mph. */
+  static maxYawRate(speed: number, grip: number) { const v = Math.abs(speed), air = 1 + 0.5 * clamp(v / 85) ** 2; return Math.min(v / 5.6, grip * air / Math.max(v, 1)); }
+  /** Tell the car what is under its four wheels. */
+  feel(dt: number, on: (i: number) => Surface) {
+    const k = 1 - Math.exp(-dt / 0.045), S = this.soil; let g = 0, d = 0, b = 0; for (let i = 0; i < 4; i++) { const w = this.wheels[i], f = FEEL[w.on = on(i)]; w.grip += (f.grip - w.grip) * k; w.drag += (f.drag - w.drag) * k; w.bump += (f.bump - w.bump) * k; g += w.grip / 4; d += w.drag / 4; b += w.bump / 4; }
+    S.grip = g; S.drag = d - FEEL.asphalt.drag; S.bump = b; S.pull = (this.wheels[1].drag + this.wheels[3].drag - this.wheels[0].drag - this.wheels[2].drag) / 2;
+  }
+  /** Soft ground holds the car back, more so at speed, and pulls it to the side that is deepest in it. */
+  private sink(dt: number) { const v = Math.abs(this.speed); if (this.soil.drag > 1e-4) this.speed -= Math.sign(this.speed) * Math.min(v, this.soil.drag * 9.81 * (1 + v / 9) * dt); return this.soil.pull * clamp(v / 12) * 0.9; }
   gripNow(wet: number) { return this.spec.grip * (1 - 0.2 * wet); }
   /** Half the width the car takes up on the road at its current angle. */
   get reach() { const a = Math.abs(this.yaw + this.slide * 0.5); return this.spec.halfWidth * Math.cos(a) + this.spec.halfLength * Math.sin(a); }
 
   /** `manual`: +1 or -1 asks for a gear when automatic gears are off. */
-  step(dt: number, input: DriveInput, route: Route, wet: number, assists: Assists = fullAssists, auto = true, manual = 0) {
-    const before = this.speed, grip = this.gripNow(wet); this.power(dt, input, wet, assists, auto, manual, grip);
+  control(dt: number, input: DriveInput, route: Route, wet: number, assists: Assists = fullAssists, auto = true, manual = 0) {
+    this.before = this.speed; const grip = this.gripNow(wet) * this.soil.grip; this.power(dt, input, wet, assists, auto, manual, grip); const pull = this.sink(dt);
 
     // Cornering, limited by grip. With the hands off the wheel the car settles along the road.
     const k = route.curvature(this.s), curve = k * this.speed;
     const slip = 1 - 0.75 * this.locked * (input.handbrake ? 0 : 1);
     const max = Car.maxYawRate(this.speed, grip * slip) * (input.handbrake ? 1.3 : 1);
     const hands = clamp(1 - Math.abs(this.steer) * 3) * clamp(assists.steerAssist);
-    const align = clamp(-this.yaw * 3 + curve, -max, max);
+    const align = clamp(-this.yaw * 5 + curve, -max * 1.3, max * 1.3);
     this.yawRate = this.steer * max * (this.speed < 0 ? -1 : 1) * (1 - hands) + align * hands;
-    this.yaw += (this.yawRate - curve) * dt;
-    const v = Math.max(20, Math.abs(this.speed)), maxYaw = Math.min(0.78, Math.asin(Math.min(1, 14.5 / v)));
-    this.yaw = clamp(this.yaw, -maxYaw, maxYaw); this.drift(dt, input);
-
+    this.yaw += (this.yawRate - curve + pull) * dt;
+    const v = Math.max(20, Math.abs(this.speed)), maxYaw = Math.min(0.78, Math.asin(Math.min(1, 19 / v)));
+    this.yaw = clamp(this.yaw, -maxYaw, maxYaw); this.drift(dt, input, wet);
+  }
+  private before = 0;
+  /** One piece of the way, with the barriers. Call as often as needed, then `settle`. */
+  move(dt: number, route: Route) {
+    const k = route.curvature(this.s);
     this.s += this.speed * Math.cos(this.yaw) * dt / (1 - this.d * k);
     this.d += this.speed * Math.sin(this.yaw) * dt;
 
@@ -70,41 +87,43 @@ export class Car {
       const side = this.d > 0 ? 1 : -1, impact = Math.abs(this.speed * Math.sin(this.yaw));
       this.d = side * room;
       if (this.yaw * side * this.speed > 0) this.yaw *= -0.25;
-      this.speed *= 1 - clamp(impact * 0.02, 0, 0.4); this.speed -= this.speed * 0.25 * dt;
-      if (impact > 0.4) { this.wallHit = impact; this.wallSide = side; this.kick(impact * 0.02 * side, 0.01 * impact); }
+      this.speed *= 1 - clamp(impact * 0.012, 0, 0.3); this.speed -= this.speed * 0.25 * dt;
+      if (impact > 0.4) { this.wallHit = Math.max(this.wallHit, impact); this.wallSide = side; this.kick(impact * 0.02 * side, 0.01 * impact); }
     }
-    this.accel = (this.speed - before) / dt;
-    this.suspension(dt);
   }
-  /** Free driving: the caller owns the position. `slope` is the rise per metre ahead, `drag` the pull of soft ground, `road` the angle to the road and its bend, if there is one to follow. Returns how far the heading turns. */
-  stepFree(dt: number, input: DriveInput, env: { wet: number; grip: number; drag: number; slope: number; air: boolean; road: { yaw: number; curve: number } | null }, assists: Assists = fullAssists, auto = true, manual = 0): number {
-    const before = this.speed, grip = this.gripNow(env.wet) * env.grip; this.wallHit = 0; this.power(dt, env.air ? { ...input, throttle: 0, brake: 0, handbrake: false } : input, env.wet, assists, auto, manual, grip);
-    if (!env.air) { this.speed -= 9.81 * env.slope * dt * (Math.abs(this.speed) > 0.3 || Math.abs(env.slope) > 0.35 ? 1 : 0); this.speed -= Math.sign(this.speed) * Math.min(Math.abs(this.speed), env.drag * (2 + Math.abs(this.speed) * 0.09) * dt); }
+  settle(dt: number) { this.accel = (this.speed - this.before) / dt; this.suspension(dt); }
+  step(dt: number, input: DriveInput, route: Route, wet: number, assists: Assists = fullAssists, auto = true, manual = 0) { this.control(dt, input, route, wet, assists, auto, manual); this.move(dt, route); this.settle(dt); }
+  /** Free driving: the caller owns the position. `slope` is the rise per metre ahead, `road` the angle to the road and its bend, if there is one to follow. Returns how far the heading turns. */
+  stepFree(dt: number, input: DriveInput, env: { wet: number; slope: number; air: boolean; road: { yaw: number; curve: number } | null }, assists: Assists = fullAssists, auto = true, manual = 0): number {
+    const before = this.speed, grip = this.gripNow(env.wet) * this.soil.grip; let pull = 0; this.power(dt, env.air ? { ...input, throttle: 0, brake: 0, handbrake: false } : input, env.wet, assists, auto, manual, grip);
+    if (!env.air) { this.speed -= 9.81 * env.slope * dt * (Math.abs(this.speed) > 0.3 || Math.abs(env.slope) > 0.35 ? 1 : 0); pull = this.sink(dt); }
     const slip = 1 - 0.75 * this.locked * (input.handbrake ? 0 : 1), max = Car.maxYawRate(this.speed, grip * slip) * (input.handbrake ? 1.45 : 1) * (env.air ? 0.1 : 1); this.yaw = env.road?.yaw ?? 0;
-    const near = env.road && Math.abs(env.road.yaw) < 0.5 && this.speed > 6 ? 1 : 0, hands = clamp(1 - Math.abs(this.steer) * 3) * clamp(assists.steerAssist) * near, align = near ? clamp(-env.road!.yaw * 2.4 + env.road!.curve * this.speed, -max, max) : 0;
-    this.yawRate = this.steer * max * (this.speed < 0 ? -1 : 1) * (1 - hands) + align * hands; this.drift(dt, input); this.s += Math.abs(this.speed) * dt; this.accel = (this.speed - before) / dt; this.suspension(dt); return this.yawRate * dt;
+    const near = env.road && Math.abs(env.road.yaw) < 0.5 && this.speed > 6 ? 1 : 0, hands = clamp(1 - Math.abs(this.steer) * 3) * clamp(assists.steerAssist) * near, align = near ? clamp(-env.road!.yaw * 2.6 + env.road!.curve * this.speed, -max, max) : 0;
+    this.yawRate = this.steer * max * (this.speed < 0 ? -1 : 1) * (1 - hands) + align * hands + pull; this.drift(dt, input, env.wet); this.s += Math.abs(this.speed) * dt; this.accel = (this.speed - before) / dt; this.suspension(dt); return this.yawRate * dt;
   }
-  private drift(dt: number, input: DriveInput) {
+  private drift(dt: number, input: DriveInput, wet = 0) {
     this.lateral = this.yawRate * this.speed;
-    const drift = input.handbrake ? this.steer * 0.42 * clamp(this.speed / 15) : this.steer * this.wheelspin * 0.25 + this.lateral * 0.0035;
+    const drift = input.handbrake ? this.steer * 0.42 * clamp(this.speed / 15) : this.steer * this.wheelspin * 0.25 + this.lateral * (0.0035 + 0.0035 * wet + 0.004 * (1 - this.soil.grip));
     this.slide = damp(this.slide, drift, input.handbrake ? 5 : 3.5, dt);
   }
   /** Steering wheel, engine, gearbox and brakes: everything that decides the speed. */
   private power(dt: number, input: DriveInput, wet: number, assists: Assists, auto: boolean, manual: number, grip: number) {
     const sp = this.spec, top = sp.topMph / MPH; this.backfired = false; this.shifted = 0; this.wallHit = 0;
 
-    // Steering. Keyboard input is smoothed; it builds up slower at speed.
-    const want = clamp(input.steer, -1, 1), quick = 1 - 0.35 * clamp(Math.abs(this.speed) / 80);
-    this.steer = approach(this.steer, want, (Math.abs(want) > Math.abs(this.steer) ? 5.2 * quick : 8) * dt);
+    // Steering. The wheel follows the keys within about a tenth of a second at any speed, and springs back faster than it turns in.
+    const want = clamp(input.steer, -1, 1), turnIn = 15 - 11 * clamp(assists.turnIn ?? 0.3);
+    this.steer = approach(this.steer, want, (want * this.steer < 0 || Math.abs(want) < Math.abs(this.steer) ? Math.max(12, turnIn) : turnIn) * dt);
 
     // Engine and gearbox.
-    this.nitroOn = input.nitro && this.nitro > 0 && this.speed > 5 && this.shifting <= 0.05;
-    if (this.nitroOn) this.nitro = Math.max(0, this.nitro - dt / sp.nitroSeconds);
-    const topNow = top * (this.nitroOn ? 1.12 : 1), ratio = this.speed / topNow;
+    // Nitro has one state. It needs a little in the bottle to start, then burns until the button is let go or the bottle is empty.
+    this.nitroOn = input.nitro && this.nitro > (this.nitroOn ? 0 : 0.03) && this.speed > 3; if (this.nitroOn) { if (!assists.endlessNitro) this.nitro = Math.max(0, this.nitro - dt / sp.nitroSeconds); } else this.nitro = Math.min(1, this.nitro + NITRO.refill * dt);
+    // The higher top speed fades away after the nitro, so that the car does not run into a wall of air.
+    this.lifted = approach(this.lifted, this.nitroOn ? 1 : 0, (this.nitroOn ? 8 : 0.4) * dt);
+    const topNow = top * (1 + (NITRO.top - 1) * this.lifted), ratio = this.speed / topNow;
     const base = Math.atanh(clamp(100 / sp.topMph, 0, 0.99)) * top / sp.zeroTo100;      // m/s^2 that gives this 0-100 time
     const throttle = this.shifting > 0 ? 0.35 * input.throttle : input.throttle;
     this.boost = damp(this.boost, input.throttle * clamp(this.rpm * 1.4), input.throttle > 0.5 ? 3.5 : 9, dt);
-    let push = throttle * base * (this.nitroOn ? 1.6 : 1) * (1 - ratio * Math.abs(ratio));
+    let push = throttle * base * (1 - ratio * Math.abs(ratio)); const jet = this.nitroOn ? NITRO.push * Math.max(base, 5) * clamp((1 - ratio) * 9) : 0;
 
     // Tyres can only take so much.
     const launch = sp.drive === 'AWD' ? 1.5 : sp.drive === 'RWD' ? 1.12 : 1.0;
@@ -113,12 +132,13 @@ export class Car {
     this.wheelspin = damp(this.wheelspin, assists.tcs ? Math.min(over, 0.15) : clamp(over * 2 + (this.speed < 14 && throttle > 0.8 ? 0.5 * (1 + wet) : 0)), 8, dt);
     if (push > 0) push *= 1 - (assists.tcs ? 0.06 : 0.25) * this.wheelspin;
 
+    push += jet;      // pushes the car itself, not through the tyres, and in every gear
     let brake = input.brake * sp.brake * (1 - 0.18 * wet);
     this.locked = !assists.abs && input.brake > 0.8 && this.speed > 4 ? approach(this.locked, 1, 6 * dt) : approach(this.locked, input.handbrake && this.speed > 4 ? 0.7 : 0, 8 * dt);
     if (!assists.abs) brake *= 1 - 0.28 * this.locked;
 
     if (this.speed > 0.2 || input.throttle > 0.05) {
-      const drag = (1 - throttle) * (sp.electric ? 1.8 : 0.7 + 0.0011 * this.speed * this.speed);
+      const drag = (1 - Math.max(throttle, this.nitroOn ? 0.9 : 0)) * (sp.electric ? 1.8 : 0.7 + 0.0011 * this.speed * this.speed);
       const next = this.speed + (push - drag - brake - (input.handbrake ? 6 : 0)) * dt;
       this.speed = this.speed >= 0 && next < 0 ? 0 : next;
     } else if (input.brake > 0.05 && !input.handbrake) this.speed = Math.max(this.speed - 4 * input.brake * dt, -8);
@@ -140,7 +160,7 @@ export class Car {
     } else if (manual > 0 && this.gear < n) shift(1);
     else if (manual < 0 && this.gear > 1 && share < gearTop(this.gear - 1) * 1.02) shift(-1);
     const target = clamp(share / gearTop(this.gear), 0.12, 1.04);
-    if (target > 1.01 && !auto) { this.speed -= this.speed * 0.4 * dt; this.limiter = 0.05; }       // held on the limiter
+    if (target > 1.01 && !auto && !this.nitroOn) { this.speed -= this.speed * 0.4 * dt; this.limiter = 0.05; }       // held on the limiter
     this.limiter = Math.max(0, this.limiter - dt);
     this.rpm = damp(this.rpm, target + (this.speed < 3 ? 0.25 * input.throttle : 0) - (this.limiter > 0 ? 0.04 : 0), 22, dt);
     const load = this.shifting > 0 ? 0 : input.throttle;
@@ -161,8 +181,9 @@ export class Car {
     const v = Math.abs(this.speed); if (v > 4) {
       const joint = Math.floor(this.s / 20) !== Math.floor((this.s - this.speed * dt) / 20);
       if (joint) this.heaveV -= 0.05 + 0.0012 * v;
-      this.heaveV += Math.sin(this.s * 1.7) * Math.sin(this.s * 0.61 + 2) * v * 0.0016 * dt * 60;
-      this.rollV += Math.sin(this.s * 0.9 + 1) * Math.sin(this.s * 0.37) * v * 0.00006 * dt * 60;
+      const rough = 0.7 + this.soil.bump * 6, slow = Math.min(v, 30);      // soft ground shakes the car at any speed, but never throws it about
+      this.heaveV += Math.sin(this.s * 1.7) * Math.sin(this.s * 0.61 + 2) * (v * 0.0016 + slow * 0.0011 * (rough - 1)) * dt * 60;
+      this.rollV += Math.sin(this.s * 0.9 + 1) * Math.sin(this.s * 0.37) * (v * 0.00006 + slow * 0.00022 * (rough - 1)) * dt * 60;
     }
   }
 }

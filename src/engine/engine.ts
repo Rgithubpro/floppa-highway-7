@@ -3,7 +3,7 @@ import * as THREE from 'three/webgpu';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { dof } from 'three/addons/tsl/display/DepthOfFieldNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
-import { Fn, clamp, dot, float, fract, interleavedGradientNoise, luminance, mix, mrt, output, pass, renderOutput, screenCoordinate, screenUV, select, smoothstep, step, uniform, vec3, vec4, velocity } from 'three/tsl';
+import { Fn, clamp, dot, float, fract, interleavedGradientNoise, luminance, max, mix, mrt, output, pass, projectionDepth, renderOutput, screenCoordinate, screenUV, select, smoothstep, step, uniform, vec3, vec4, velocity } from 'three/tsl';
 import { pause } from '../core/slice.ts';
 import type { Quality, Settings } from '../core/types.ts';
 
@@ -41,19 +41,23 @@ export class Engine {
   private build() {
     const old = this.pipes, used = this.steps; this.steps = []; this.glows = []; this.scenePass = pass(this.scene, this.camera); this.scenePass.setMRT(mrt({ output, velocity })); this.steps.push(this.scenePass);
     const color = this.scenePass.getTextureNode('output'), depth = this.scenePass.getTextureNode('depth'), vel: any = this.scenePass.getTextureNode('velocity'), L = this.look, smooth: any = traa(color, depth, vel, this.camera), chain = (still: boolean) => { let image: any = smooth; const keep = (n: any) => { this.steps.push(n); return n; };
+    /* The smoothing of edges compares with where the last picture was in a world that stands still. A car that moves along with the camera then counts as new in every frame and stays jagged, so its depth as it was last time counts as well. */ if (!smooth.follows) { smooth.follows = true; const R = smooth._reprojection, stands = R.getPreviousDepth; R.getPreviousDepth = function (at: any, range: any) { return (max as any)(stands.call(this, at, range), projectionDepth(this.previousDepthNode.sample(at).r, range.x, range.y)); }; }
     if (still && this.dofOn && this.quality !== 'low') image = keep(dof(image, this.scenePass.getViewZNode(), L.focus, float(3.2).div(L.aperture.add(0.08)), L.aperture.mul(5))); else if (!still && this.preset.blurSamples) image = this.motion(image, vel, this.preset.blurSamples);
-    if (this.bloomOn) { const glow = keep(bloom(image, 0.3, 0.6, 1.9)); this.glows.push(glow); image = image.add(glow); }
-    const uv = screenUV, off = uv.sub(0.5), vig = smoothstep(0.95, 0.25, dot(off, off).mul(2.1)).mul(0.42).add(0.58), graded: any = renderOutput(vec4(image.rgb.mul(L.exposure).mul(mix(float(1), vig, L.vignette)), 1)), c = graded.rgb, grey = luminance(c);
+    if (this.bloomOn) { /* The sun in a window is a thousand times brighter than a lamp: cut off, so it sparkles and does not become a white blob. */ const glow = keep(bloom((image as any).min(7), 0.3, 0.6, 1.9)); this.glows.push(glow); image = image.add(glow); }
+    const uv = screenUV, off = uv.sub(0.5), vig = smoothstep(0.95, 0.25, dot(off, off).mul(2.1)).mul(0.42).add(0.58), graded: any = renderOutput(vec4(image.rgb.mul(L.exposure).mul(this.eye).mul(mix(float(1), vig, L.vignette)), 1)), c = graded.rgb, grey = luminance(c);
     const F = L.filter, looks = [c, c.mul(vec3(1.08, 1.0, 0.86)), c.mul(vec3(0.88, 1.0, 1.12)), vec3(grey).mul(1.05), mix(c, vec3(c.r.mul(1.15), c.g.mul(0.9), c.b.mul(1.25)), 0.8)]; let out: any = looks[0]; looks.forEach((v, i) => { if (i) out = select(F.sub(i).abs().lessThan(0.5), v, out); });
     const n = fract(interleavedGradientNoise(screenCoordinate.xy as any).add(uniform(0).onRenderUpdate(() => Math.random()) as any)).sub(0.5); out = out.add(n.mul(L.grain).mul(0.022)); const pipe = new THREE.RenderPipeline(this.renderer); pipe.outputColorTransform = false; pipe.outputNode = vec4(out, 1); return pipe; };
     // Menus and driving share the picture of the scene and only finish it differently, so switching costs nothing.
     this.pipes = { still: chain(true), moving: chain(false) }; this.steps.push(smooth); old?.still.dispose(); old?.moving.dispose(); for (const n of used) n.dispose?.(); this.version++;
   }
-  /** Blurs along each pixel's own movement. Samples that hit something standing still on screen (our car) are left out, so the car stays sharp. */
+  /** Like an eye: dark places slowly become readable, and coming out of a tunnel is bright for a moment. */
+  adapt(to: number, dt: number) { this.eye.value += (to - this.eye.value) * (dt > 0 ? 1 - Math.exp(-dt * (to > this.eye.value ? 0.9 : 1.8)) : 1); }
+  private eye = uniform(1);
+  /** Blurs along each pixel's own movement, mostly near the edges of the screen and never far: three hundredths of the screen at most. Samples that hit something standing still on screen (our car) are left out, so the car stays sharp. */
   private motion(image: any, vel: any, samples: number) {
     const tex = image.getTextureNode ? image.getTextureNode() : image;
     return Fn(() => {
-      const here = vel.sample(screenUV).xy.toVar(), v = here.mul(this.blur).toVar(), len = v.length().toVar(); v.mulAssign(clamp(float(0.09).div(len.max(1e-5)), 0, 1)); const jitter = interleavedGradientNoise((screenCoordinate.xy as any).add(uniform(0).onRenderUpdate(({ frameId }: any) => (frameId % 64) * 5.588238))).sub(0.5), sum = vec4(tex.sample(screenUV).rgb, 1).toVar(), fast = here.length();
+      const here = vel.sample(screenUV).xy.toVar(), off = screenUV.sub(0.5).mul(2), edge = smoothstep(0.3, 1.15, off.length()), v = here.mul(this.blur).mul(edge.mul(0.85).add(0.15)).toVar(), len = v.length().toVar(); v.mulAssign(clamp(float(0.032).div(len.max(1e-5)), 0, 1)); const jitter = interleavedGradientNoise((screenCoordinate.xy as any).add(uniform(0).onRenderUpdate(({ frameId }: any) => (frameId % 64) * 5.588238))).sub(0.5), sum = vec4(tex.sample(screenUV).rgb, 1).toVar(), fast = here.length();
       for (let i = 0; i < samples; i++) { const at = screenUV.add(v.mul(float(i + 0.5).add(jitter).div(samples).sub(0.5))), w = step(fast.mul(0.35), vel.sample(at).xy.length()).mul(step(0, at.x)).mul(step(at.x, 1)).mul(step(0, at.y)).mul(step(at.y, 1)); sum.addAssign(vec4(tex.sample(at).rgb, 1).mul(w)); }
       return vec4(sum.rgb.div(sum.w), 1);
     })();

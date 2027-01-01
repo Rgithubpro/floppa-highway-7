@@ -7,14 +7,22 @@ All models are built by Python scripts in `blender/` and exported to `public/mod
 - Exported with Y up this becomes three.js: **front -Z, right +X, up +Y**.
 - Apply all transforms and modifiers. Export normals; no cameras, lights or animations. Triangulate on export.
 
-## Running Blender
-`"C:/Program Files/Blender Foundation/Blender 5.3/blender.exe" -b --factory-startup --python blender/<script>.py -- <args>`
+## Running the scripts
+`sh blender/build_all.sh` rebuilds everything and compresses it. One car: `python blender/cars/build.py <id>` with the Python that comes with Blender (only numpy is needed), then `node tools/pack.mjs cars/<id>`. Wheels, cockpit, lorries and bus are Blender scripts: `blender -b --factory-startup --python blender/<script>.py`.
 
-`blender/review.py` renders any GLB in the standard studio:
-`... --python blender/review.py -- public/models/cars/miraz.glb shots/miraz.png` (six views on one sheet). LOOK at the sheet with the Read tool after every change.
+LOOK at the result after every change:
+- `blender -b --factory-startup --python blender/cars/preview.py -- out.jpg --views f34,r34,nose public/models/cars/miraz.glb` gives studio pictures;
+- `node tools/cars.mjs out.jpg miraz,kite front,rear '{"kit":"wide"}'` gives pictures from the garage of the game itself (needs `npm run dev`).
+
+## How a car is made (`blender/cars/`)
+Every car is drawn on its own in `specs.py`; no two cars share a body.
+1. `kit.py`, `Body`: design lines (side view, top view, front and rear, belt, roof) become one smooth solid, with a separate cabin on top, wheel arches, creases and scoops.
+2. `kit.py`, `Shell`: that solid becomes a mesh. Windows, lamps, grilles, panels and the black underside are cut out of it exactly along drawn outlines, so nothing lies on top of the paint.
+3. `parts.py`: rounded edges, lamp units, grilles, gaps, mirrors, handles, wipers, pipes, diffuser, interior, all placed on the surface.
+4. `simplify.mjs` thins the calm areas; edges and highlights stay.
 
 ## Player cars: `public/models/cars/<id>.glb`
-Budget: 40-90k triangles and at most 1.5 MB each, after `npx gltf-transform` quantise.
+70-120k triangles and about 1.4 MB each, after `tools/pack.mjs`.
 
 Nodes (exact names; separate mesh objects, so that the game can hide or swap them):
 
@@ -24,13 +32,11 @@ Nodes (exact names; separate mesh objects, so that the game can hide or swap the
 | `body_rear` | doors, roof, pillars, rear wings, rear bumper, tail light units, mirrors, sills |
 | `glass` | windscreen, side and rear windows |
 | `cabin` | simple interior seen through the glass: seats, dashboard, wheel (steering wheel on the RIGHT) |
-| `kit_street`, `kit_track`, `kit_wide` | add-on body kits: splitter, skirts, diffuser, canards; `kit_wide` adds bolt-on arches. Hidden by default in game |
-| `spoiler_lip`, `spoiler_duck`, `spoiler_gt`, `spoiler_swan` | rear wings fitted to this body |
-| `hood_vent` | bonnet vents or scoop, laid over the stock bonnet |
-| `roof_box` | roof box with bars (wagon, SUV, hatch only) |
+
+Body kits, wings, pipes, bonnet vents and the roof box are not in the file: `src/vehicles/bodyParts.ts` measures the body and makes them to fit, so every part fits every car.
 
 Empties (exact names): `wheel_FL`, `wheel_FR`, `wheel_RL`, `wheel_RR` (hub centres), `head_L`, `head_R`, `tail_L`, `tail_R` (light centres), `exhaust_1`..`exhaust_4`, `cam_hood` (just above the bonnet), `cam_cockpit` (the driver's eye, right-hand seat), `plate_F`, `plate_R`.
-Put these custom properties on the `body_rear` object (exported as extras): `wheelRadiusF`, `wheelRadiusR`, `wheelWidthF`, `wheelWidthR`, `length`, `width`, `height`, `wheelbase`.
+Put these custom properties on the `body_rear` object (exported as extras): `wheelRadiusF`, `wheelRadiusR`, `wheelWidthF`, `wheelWidthR`, `length`, `width`, `height`, `wheelbase`, `front`, `rear` (how far the nose and the tail are from the middle).
 Wheels are NOT in the car file.
 
 Material names (exact; the game replaces them by name with its own node materials):
@@ -41,6 +47,9 @@ Give each a sensible Principled BSDF, so that the review studio looks right.
 Unit wheels: tyre outer radius 0.5 m, width 0.36 m, axle along X, the outer face at +X. Nodes `tire`, `disc`, `caliper`, and rims `rim_<id>` for: `split5`, `mesh`, `turbine`, `deep6`, `star`, `monoblock`, `wire`, `aero`, `retro8`, `forged10`.
 Materials: `rubber`, `rim`, `rim_lip`, `disc`, `caliper`, `metal`.
 
-## Traffic: `public/models/traffic.glb`
-Nodes `<type>` and `<type>_lod` for: `sedan`, `hatch`, `suv`, `kei`, `van`, `taxi`, `truck` (box lorry), `semi` (tractor and trailer), `bus`. Wheels are part of the mesh. 4-9k triangles each; LOD 300-900.
-Materials: `paint`, `trim`, `glass`, `light_head`, `light_tail`, `light_brake`, `light_ind_L`, `light_ind_R`, `rubber`, `metal`, `cargo`, `plate`.
+## Traffic: `public/models/traffic.glb` and `heavy.glb`
+Nodes `<type>` and `<type>_lod`; wheels are part of the mesh.
+- `traffic.glb`, from `blender/cars/traffic.py`: `sedan`, `sedan2`, `hatch`, `hatch2`, `suv`, `suv2`, `kei`, `van`, `taxi`. Made from the player's cars, brought to the size in `src/sim/traffic.ts`. 8-15k triangles close by, 1.5-2.5k far away. A `2` is a second look for the same kind; the game picks one per car.
+- `heavy.glb`, from `blender/heavy.py`: `truck` (box lorry), `semi` (tractor and trailer), `bus`.
+
+Materials: the names above, plus `light_sign` and `white`.

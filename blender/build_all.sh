@@ -1,5 +1,7 @@
 #!/bin/bash
-# Rebuilds every model from its script, side by side, then compresses them. About 40 seconds.
-cd "$(dirname "$0")/.."; B="${BLENDER:-C:/Program Files/Blender Foundation/Blender 5.3/blender.exe}"; run() { "$B" -b --factory-startup --python "$@" 2>&1 | grep -E "FAILED|WHERE|Error|^bad" | cut -c1-200; }
-for g in miraz,emberline,brawler,noirette,kite boreal,nordhaus,rifter,regent,piko mochi,strato,aureon,stellar,zenith blanc,obsidian,raijin,venomtail,suzaku heide,arroyo,hibana,volta wren,tsubame,kazan,fornace,cuneo,soprano kohle,zefiro,fjellrav,peregrin,hako; do run blender/proto_a/family.py -- $g & done
-(run blender/traffic.py; run blender/traffic_more.py -- shots/w/traffic.png) & run blender/cockpit.py -- build & run blender/wheels.py & wait; node tools/pack.mjs
+# Rebuilds every model from its script, nine at a time, then compresses them. About three minutes.
+cd "$(dirname "$0")/.."; D="${BLENDER_DIR:-C:/Program Files/Blender Foundation/Blender 5.3}"; PY="$D/5.3/python/bin/python.exe"; export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
+run() { "$D/blender.exe" -b --factory-startup --python "$@" 2>&1 | grep -E "FAILED|WHERE|Error|^bad" | cut -c1-200; }
+"$PY" -c "import sys; sys.path.insert(0, 'blender/cars'); import specs; print('\n'.join(specs.ALL))" | tr -d '\r' | xargs -P 9 -I{} "$PY" blender/cars/build.py {} public/models/cars
+"$PY" blender/cars/traffic.py
+run blender/heavy.py & run blender/cockpit.py -- build & run blender/wheels.py & wait; node tools/pack.mjs

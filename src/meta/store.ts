@@ -3,10 +3,11 @@ import { computed, effect, signal } from '@preact/signals';
 import { Rng, clamp, hashString } from '../core/math.ts';
 import { isFestive } from '../core/settings.ts';
 import type { Build, MapId, ModeId, Settings, UpgradeId } from '../core/types.ts';
-import { CARS, type CarInfo, carById, stockBuild, upgradePrice } from '../data/cars.ts';
+import { CARS, type CarInfo, carById, fullName, stockBuild, upgradePrice } from '../data/cars.ts';
 import { COLLECTIONS, FULL_BUILDS, PARTS, type Part, type PartKind, canHaveRoofBox, partKey, partOf } from '../data/parts.ts';
 import { BAY_KM, BAY_PRICE, type Counter, DAILY_MISSIONS, type Mission, PASS_KM, PASS_TIERS, type PassReward, RANKS, SEASON_DAYS, SKILLS, STREAK, levelReward, rankOf, xpFor } from '../data/progress.ts';
 import { type CarSpec, UPGRADE_LEVELS, upgraded } from '../sim/car.ts';
+import { DEV_CAR, devMode } from '../game/dev.ts';
 import { RULES } from '../sim/scoring.ts';
 import type { Totals } from '../sim/session.ts';
 import { type Save, buildFromCode, dayKey, load, saveFromCode, store, weekKey } from './save.ts';
@@ -53,6 +54,8 @@ function attempt(price: number, coins: boolean, fn: (s: Save) => void): boolean 
 // ── cars ─────────────────────────────────────────────────────────────────────
 export const owns = (car: string) => !!save.value.cars[car];
 const give = (s: Save, car: string) => { s.cars[car] ??= { build: stockBuild(car), upgrades: { engine: 0, turbo: 0, tires: 0, nitro: 0 }, metres: 0 }; };
+/** The test car is in the garage only while test mode is on. It is never written down as yours. */
+export const devCar = () => { const on = devMode.value, has = !!save.value.cars[DEV_CAR]; if (on !== has) update(s => { if (on) give(s, DEV_CAR); else { delete s.cars[DEV_CAR]; if (s.current === DEV_CAR) s.current = 'miraz'; } }); };
 export function selectCar(car: string) {
   if (!owns(car)) return;
   update(s => {
@@ -66,28 +69,31 @@ export function selectCar(car: string) {
 const MARKET_DAYS = 3;
 /** The four limited cars on the market now, and how long they stay. Everybody sees the same ones. */
 export const market = (now = Date.now()) => { const len = MARKET_DAYS * 864e5, n = Math.floor(now / len), all = CARS.filter(c => c.limited); return { cars: Array.from({ length: 4 }, (_, i) => all[(n * 4 + i) % all.length]), next: Array.from({ length: 4 }, (_, i) => all[((n + 1) * 4 + i) % all.length]), endsIn: (n + 1) * len - now }; };
-/** What stands for sale at a lot today: a different car every day, well below the list price. The same for everybody. */
-export function saleAt(place: string, day = dayKey()) { let h = 2166136261; for (const c of place + day) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; const all = CARS.filter(c => !c.limited && !c.reward && c.price > 0), car = all[h % all.length], off = 20 + (h >>> 8) % 21; return { car: car.id, price: Math.round(car.price * (100 - off) / 5000) * 50, off }; }
+/** What stands for sale at a lot today: a different car every day, for exactly the price in the shop. One lot has a limited car from the market. The same for everybody. */
+export function saleAt(place: string, day = dayKey()) { let h = 2166136261; for (const c of place + day) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; const rare = market(Date.parse(day + 'T12:00:00Z')).cars, special = +place.slice(-1) % 8 === hashString(day) % 8, all = special ? rare : CARS.filter(c => !c.limited && !c.reward && c.price > 0), c = all[h % all.length]; return { car: c.id, price: c.price, limited: !!c.limited }; }
 /** Buy the car that stands at a lot. */
-export function buyUsed(place: string): boolean { const { car, price } = saleAt(place), s = save.value; if (s.cars[car] || s.credits < price) return false; update(q => { q.credits -= price; give(q, car); }); toast(carById(car).name.join(' '), `Yours for ${price.toLocaleString('en-US')} CR. It is in your garage.`, 'good'); return true; }
+export function buyUsed(place: string): boolean { const { car, price } = saleAt(place), s = save.value; if (s.cars[car] || s.credits < price) return false; update(q => { q.credits -= price; give(q, car); }); toast(carById(car).name.join(' ').trim(), `Yours for ${price.toLocaleString('en-US')} CR. It is in your garage.`, 'good'); return true; }
 /** Cars hidden in the region: which one stands where. */
 export const HIDDEN: Record<string, string> = { hid1: 'brawler_hammer', hid2: 'kite_tsukimi', hid3: 'nordhaus_nacht', hid4: 'zenith_aurora' };
 /** The first visit to a place on the region map pays once. A hidden car is yours. */
-export function discover(id: string, kind: string, name: string): boolean { if (save.value.found[id]) return false; const pay = kind === 'treasure' ? 5000 : kind === 'photo' ? 1500 : 500, car = HIDDEN[id]; update(s => { s.found[id] = 1; s.credits += pay; if (car) give(s, car); }); toast(car ? `FOUND: ${carById(car).name.join(' ')}` : name.toUpperCase(), car ? 'It is in your garage now' : `Discovered. ${pay.toLocaleString('en-US')} CR`, 'good'); return true; }
+export function discover(id: string, kind: string, name: string): boolean { if (save.value.found[id]) return false; const pay = kind === 'treasure' ? 5000 : kind === 'photo' ? 1500 : 500, car = HIDDEN[id]; update(s => { s.found[id] = 1; s.credits += pay; if (car) give(s, car); }); toast(car ? `FOUND: ${carById(car).name.join(' ').trim()}` : name.toUpperCase(), car ? 'It is in your garage now' : `Discovered. ${pay.toLocaleString('en-US')} CR`, 'good'); return true; }
 /** Best speed at a speed camera, or best time on the climb. Better than before pays. */
 export function record(id: string, value: number, low = false): { best: number; pay: number } { const key = `region:${id}`, was = save.value.best[key] ?? 0, better = !was || (low ? value < was : value > was); if (!better) return { best: was, pay: 0 }; const pay = low ? 4000 : Math.round(value * 10 / 50) * 50; update(s => { s.best[key] = value; s.credits += pay; }); return { best: value, pay }; }
 export function buyCar(car: string, coins = false): boolean {
   const c = carById(car); if (c.limited && !market().cars.includes(c)) return false; if (owns(car) || c.reward || (coins && !c.coins)) return false;
   const ok = attempt(coins ? c.coins! : c.price, coins, s => { give(s, car); });
-  if (ok) { selectCar(car); toast(c.name.join(' '), 'Added to your garage', 'good'); } return ok;
+  if (ok) { selectCar(car); toast(fullName(c), 'Added to your garage', 'good'); } return ok;
 }
+/** Cars that can also be earned for nothing: text and whether you have done it. */
+export const earnable = (c: CarInfo) => c.also === 'rank' ? { text: `Or reach the ${RANKS[RANKS.length - 1].name} rank`, done: rankOf(save.value.rank.best) >= RANKS.length - 1 } : c.also === 'skills' ? { text: `Or finish all ${SKILLS.length} skill challenges`, done: SKILLS.every(k => save.value.skills[k.id]) } : null;
+export function earnCar(car: string): boolean { const c = carById(car); if (owns(car) || !earnable(c)?.done) return false; update(s => give(s, car)); selectCar(car); toast(fullName(c), 'Earned. It is in your garage.', 'good'); return true; }
 export function buyUpgrade(id: UpgradeId): boolean {
   const lvl = currentUpgrades.value[id]; if (lvl >= UPGRADE_LEVELS) return false;
   return attempt(upgradePrice(currentCar.value, lvl), false, s => { s.cars[s.current].upgrades[id]++; });
 }
 
 // ── parts ────────────────────────────────────────────────────────────────────
-const stockHas = (kind: PartKind, id: string) => Object.keys(save.value.cars).some(car => { const st = stockBuild(car) as unknown as Record<string, unknown>; return kind === 'paint' ? [st.paint, st.paint2, st.liveryColor].includes(id) : st[kind] === id; });
+const stockHas = (kind: PartKind, id: string) => Object.keys(save.value.cars).some(car => { const st = stockBuild(car) as unknown as Record<string, unknown>; return kind === 'paint' ? [st.paint, st.paint2, st.liveryColor].includes(id) && id !== 'custom' : st[kind] === id; });
 export type PartState = { state: 'owned' } | { state: 'buy'; price: number } | { state: 'locked'; reason: string };
 export function partState(kind: PartKind, id: string): PartState {
   const s = save.value; if (id === 'body') return { state: 'owned' }; const p = partOf(kind, id);
@@ -96,7 +102,7 @@ export function partState(kind: PartKind, id: string): PartState {
   if (u?.by === 'level' && s.level < u.level) return { state: 'locked', reason: `Level ${u.level}` };
   if (u?.by === 'rank') return rankOf(s.rank.best) >= u.tier ? { state: 'owned' } : { state: 'locked', reason: `${RANKS[u.tier].name} rank` };
   if (u?.by === 'skill') return { state: 'locked', reason: SKILLS.find(x => x.id === u.id)?.text ?? 'Skill challenge' };
-  if (u?.by === 'pass') return { state: 'locked', reason: `Pass tier ${u.tier}` };
+  if (u?.by === 'pass') return { state: 'locked', reason: `First Light, tier ${u.tier}` };
   return p.price ? { state: 'buy', price: p.price } : { state: 'owned' };
 }
 export function buyPart(kind: PartKind, id: string): boolean { const st = partState(kind, id); return st.state === 'buy' && attempt(st.price, false, s => { s.parts[partKey(kind, id)] = 1; }); }
@@ -107,7 +113,7 @@ export function missingParts(b: Partial<Build>): { list: [PartKind, Part][]; pri
   const list: [PartKind, Part][] = [], locked: string[] = [], seen = new Set<string>();
   const look = (kind: PartKind, id: unknown) => { const key = typeof id === 'boolean' ? (id ? 'on' : 'off') : String(id ?? ''); if (!key || key === 'body' || seen.has(kind + key) || !PARTS[kind].some(p => p.id === key)) return; seen.add(kind + key); const st = partState(kind, key); if (st.state === 'buy') list.push([kind, partOf(kind, key)]); if (st.state === 'locked') locked.push(`${partOf(kind, key).name}: ${st.reason}`); };
   look('paint', b.paint); look('paint', b.paint2); if (b.livery && b.livery !== 'none') look('paint', b.liveryColor);
-  for (const k of ['finish', 'livery', 'kit', 'spoiler', 'hood', 'roofBox', 'wheels', 'rimColor', 'caliper', 'headlight', 'tail', 'underglow', 'cabin', 'trim', 'gauges', 'charm', 'exhaust', 'blowoff', 'horn'] as const) look(k, b[k]);
+  for (const k of ['finish', 'livery', 'kit', 'spoiler', 'hood', 'roofBox', 'wheels', 'rimColor', 'caliper', 'headlight', 'tail', 'underglow', 'cabin', 'trim', 'gauges', 'charm', 'pipes', 'flame', 'backfire', 'stitch', 'rim', 'ambient', 'engine', 'exhaust', 'blowoff', 'horn'] as const) look(k, b[k]);
   return { list, price: list.reduce((a, [, p]) => a + p.price, 0), locked };
 }
 export const saveBuild = (name: string) => update(s => { s.builds = [{ name: name.slice(0, 24) || 'MY BUILD', car: s.current, build: { ...s.cars[s.current].build } }, ...s.builds].slice(0, 12); });
@@ -149,7 +155,7 @@ export const skillProgress = (m: Mission) => clamp((save.value.stats[m.counter] 
 export function claimMission(m: Mission): boolean { const s0 = save.value; if (missionProgress(m) < 1 || s0.daily.claimed.includes(m.id)) return false; update(s => { s.daily.claimed.push(m.id); s.credits += m.credits; s.coins += m.coins ?? 0; addXp(s, 500); }); toast('MISSION DONE', `+${m.credits.toLocaleString('en-US')} CR${m.coins ? ` · +${m.coins} coins` : ''}`, 'good'); return true; }
 export function claimSkill(id: string): boolean { const k = SKILLS.find(x => x.id === id); if (!k || skillProgress(k) < 1 || save.value.skills[id]) return false; update(s => { s.skills[id] = 1; s.credits += k.credits; s.coins += k.coins ?? 0; if (k.part) s.parts[partKey(...k.part)] = 1; addXp(s, 1000); }); toast(k.name.toUpperCase(), `+${k.credits.toLocaleString('en-US')} CR${k.part ? ` · ${partOf(...k.part).name}` : ''}`, 'good'); return true; }
 export const passTier = computed(() => Math.min(PASS_TIERS.length, Math.floor(save.value.pass.metres / (PASS_KM * 1000))));
-export const rewardName = (r: PassReward) => r.type === 'part' ? r.name : r.type === 'car' ? carById(r.car).name.join(' ') : `${r.amount.toLocaleString('en-US')} ${r.type === 'coins' ? 'coins' : 'CR'}`;
+export const rewardName = (r: PassReward) => r.type === 'part' ? r.name : r.type === 'car' ? carById(r.car).name.join(' ').trim() : `${r.amount.toLocaleString('en-US')} ${r.type === 'coins' ? 'coins' : 'CR'}`;
 export function claimPass(tier: number): boolean {
   const r = PASS_TIERS[tier - 1]; if (!r || tier > passTier.value || save.value.pass.claimed.includes(tier)) return false;
   update(s => { s.pass.claimed.push(tier); if (r.type === 'credits') s.credits += r.amount; else if (r.type === 'coins') s.coins += r.amount; else if (r.type === 'car') give(s, r.car); else s.parts[partKey(...r.part)] = 1; }); toast(`TIER ${tier}`, rewardName(r), 'good'); return true;
@@ -174,7 +180,7 @@ export function newDay(now = new Date()) {
 }
 
 // ── the end of a drive ───────────────────────────────────────────────────────
-export interface RunResult { id?: string; mode: ModeId; map: MapId; car: string; totals: Totals; loaner?: boolean }
+export interface RunResult { /** A drive with the test car: pays nothing and counts nowhere. */ test?: boolean; id?: string; mode: ModeId; map: MapId; car: string; totals: Totals; loaner?: boolean }
 export interface Payout { before: number; after: number; saved: boolean; credits: number; xp: number; rp: number; rpBefore: number; levelBefore: number; best: boolean; bestBefore: number; weekly: number }
 export const bestFor = (map: MapId, mode: ModeId) => save.value.best[`${map}:${mode}`] ?? 0;
 export const runXp = (t: Totals) => Math.round(t.points / 25 + t.metres / 20 + t.passes * 10);
@@ -191,6 +197,7 @@ export function finishRun(r: RunResult): Payout {
   const out: Payout = { before: before.ledger[id]?.from ?? before.credits, after: before.credits, saved: false, credits: t.credits, xp: runXp(t), rp: 0, rpBefore: before.rank.rp, levelBefore: before.level, best: t.bestScore > bestBefore, bestBefore, weekly: 0 };
   if (before.ledger[id]?.done) return { ...out, best: false, saved: true };       // this drive was settled already
   if (r.mode === 'ranked') out.rp = Math.min(RULES.maxRp, Math.floor(t.bestScore / RULES.pointsPerRp)) - RANKS[rankOf(before.rank.rp)].entry;
+  if (r.test) return { ...out, credits: 0, xp: 0, rp: 0, best: false, saved: true };
   if (t.seconds < 3) return { ...out, credits: 0, xp: 0, rp: 0, saved: true };
   update(s => {
     pay2(s, id, { credits: out.credits, xp: out.xp, metres: t.metres }).done = true;
@@ -203,7 +210,7 @@ export function finishRun(r: RunResult): Payout {
     for (const box of [s.stats, s.daily.progress]) { for (const [k, v] of Object.entries(sum) as [Counter, number][]) box[k] = (box[k] ?? 0) + v; for (const [k, v] of Object.entries(max) as [Counter, number][]) box[k] = Math.max(box[k] ?? 0, v); }
     if (t.bestScore > 0) s.runs = [...s.runs, { at: Date.now(), map: r.map, mode: r.mode, car: r.car, score: t.bestScore, passes: t.passes, combo: t.bestCombo, topMph: Math.round(t.topMph) }].sort((a, b) => b.score - a.score).slice(0, 60);
   });
-  out.after = save.value.credits; out.saved = typeof localStorage === 'undefined' || store(save.value); return out;
+  out.after = save.value.credits; if (out.after > out.before) toast(`${out.before.toLocaleString('en-US')} → +${(out.after - out.before).toLocaleString('en-US')} → ${out.after.toLocaleString('en-US')} CR`, 'Saved', 'good'); out.saved = typeof localStorage === 'undefined' || store(save.value); return out;
 }
 export function signIn(name: string) { const driver = name.trim().toUpperCase().replace(/[^\p{L}\p{N} _.-]/gu, '').slice(0, 16); if (!driver) return false; update(s => { s.driver = driver; s.signedIn = true; }); return true; }
 export const signOut = () => update(s => { s.driver = 'GUEST DRIVER'; s.signedIn = false; });

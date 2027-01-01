@@ -18,14 +18,14 @@ export class Route {
   readonly length: number; readonly sections: Section[];
   /** One lamp post every `lampSpacing` metres, standing on the median and lighting both sides. */
   readonly lampSpacing = 40; readonly lampHeight = 9.5;
-  private xs: Float64Array; private zs: Float64Array; private hs: Float64Array; private ks: Float64Array; private ys: Float64Array | null = null; private n: number;
+  private xs: Float64Array; private zs: Float64Array; private hs: Float64Array; private ks: Float64Array; private ys: Float64Array | null = null; private tilt: Float64Array | null = null; private n: number;
   readonly closed: boolean;
   /** Stretches where the left barrier is open, for slip roads. */
   exits: { from: number; to: number }[] = [];
   /** Set by the region: true where the city must leave room. */
   keepOff: ((x: number, z: number, radius: number) => boolean) | null = null;
 
-  constructor(def: { id: MapId; name: string; lanes: number; laneWidth: number; points: [number, number][]; sections: (Omit<Section, 'from' | 'to'> & { until: number })[]; line?: { xs: number[]; ys: number[]; zs: number[] }; shoulder?: number }) {
+  constructor(def: { id: MapId; name: string; lanes: number; laneWidth: number; points: [number, number][]; sections: (Omit<Section, 'from' | 'to'> & { until: number })[]; line?: { xs: number[]; ys: number[]; zs: number[]; /** How much bends lean inwards: 0 = flat. */ bank?: number }; shoulder?: number }) {
     this.id = def.id; this.name = def.name; this.lanes = def.lanes; this.laneWidth = def.laneWidth;
     this.closed = !def.line; this.shoulder = def.shoulder ?? 2.6; this.edge = def.lanes * def.laneWidth / 2; this.wall = this.edge + this.shoulder;
     this.oncoming = this.wall * 2 + this.median;
@@ -33,6 +33,7 @@ export class Route {
       const { xs, ys, zs } = def.line, n = this.n = xs.length; this.xs = Float64Array.from(xs); this.zs = Float64Array.from(zs); this.ys = Float64Array.from(ys); this.hs = new Float64Array(n); this.ks = new Float64Array(n); this.length = (n - 1) * STEP;
       for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1); this.hs[i] = Math.atan2(xs[b] - xs[a], -(zs[b] - zs[a])); }
       for (let i = 0; i < n; i++) { const a = Math.max(0, i - 3), b = Math.min(n - 1, i + 3); this.ks[i] = wrapAngle(this.hs[b] - this.hs[a]) / ((b - a) * STEP); }
+      if (def.line.bank) { const k = def.line.bank, t = new Float64Array(n); for (let i = 0; i < n; i++) { let v = 0, c = 0; for (let j = Math.max(0, i - 12); j <= Math.min(n - 1, i + 12); j++) { v += clamp(-this.ks[j] * 3.4 * k, -0.06 * k, 0.06 * k); c++; } t[i] = v / c * clamp((Math.min(i, n - 1 - i) - 20) / 40); } this.tilt = t; }
       this.sections = [{ name: def.sections[0].name, kind: def.sections[0].kind, city: def.sections[0].city, lamp: def.sections[0].lamp, from: 0, to: this.length }]; return;
     }
     // A closed uniform cubic B-spline has continuous curvature, so the steering never jumps.
@@ -71,8 +72,11 @@ export class Route {
   /** Any s to one that exists: round again on a loop, held at the ends of an open road. */
   along(s: number) { return this.closed ? mod(s, this.length) : clamp(s, 0, this.length - 0.001); }
   curvature(s: number) { const u = this.along(s) / STEP, i = Math.floor(u) % this.n; return lerp(this.ks[i], this.ks[this.closed ? (i + 1) % this.n : Math.min(i + 1, this.n - 1)], u - Math.floor(u)); }
-  /** Height of the road surface. The big loops are flat. */
-  height(s: number) { const y = this.ys; if (!y) return 0; const u = this.along(s) / STEP, i = Math.floor(u); return lerp(y[i], y[Math.min(i + 1, this.n - 1)], u - i); }
+  /** Height of the road surface, `d` metres beside the centre line: bends lean inwards, the verge is level again. The big loops are flat. */
+  height(s: number, d = 0) { const y = this.ys; if (!y) return 0; const u = this.along(s) / STEP, i = Math.floor(u), j = Math.min(i + 1, this.n - 1), h = lerp(y[i], y[j], u - i); return d && this.tilt ? h + this.lean(s) * this.reach(d) : h; }
+  /** Sideways slope: metres up per metre to the right. */
+  lean(s: number) { const t = this.tilt; if (!t) return 0; const u = this.along(s) / STEP, i = Math.floor(u); return lerp(t[i], t[Math.min(i + 1, this.n - 1)], u - i); }
+  private reach(d: number) { const a = Math.abs(d), h = this.edge + 0.5; return a < h ? d : Math.sign(d) * h * Math.max(0, 1 - (a - h) / 3); }
   open(s: number) { const u = this.along(s); return this.exits.some(e => u > e.from && u < e.to); }
   /** Road space to world space. Returns the road heading there. */
   place(s: number, d: number, out: { x: number; z: number }): number {

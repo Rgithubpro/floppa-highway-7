@@ -30,7 +30,7 @@ export const SKILLS: readonly (Mission & { name: string; part?: [PartKind, strin
   { id: 'km500', name: 'Long hauler', text: 'Drive 500 kilometres', counter: 'metres', goal: 500000, mode: 'sum', credits: 40000, coins: 100 },
   { id: 'pass1000', name: 'Thread the needle', text: 'Score 1,000 near misses', counter: 'passes', goal: 1000, mode: 'sum', credits: 40000, coins: 100 },
 ];
-/** First Light: every 10 km driven opens a tier. All of it is free. */
+/** Season 1, First Light: every 10 km driven opens a tier. All of it is free. */
 export type PassReward = { type: 'part'; part: [PartKind, string]; name: string } | { type: 'credits'; amount: number } | { type: 'coins'; amount: number } | { type: 'car'; car: string };
 export const PASS_KM = 10;
 const c = (amount: number): PassReward => ({ type: 'credits', amount }), k = (amount: number): PassReward => ({ type: 'coins', amount }), t = (kind: PartKind, id: string, name: string): PassReward => ({ type: 'part', part: [kind, id], name });
@@ -39,6 +39,7 @@ export const PASS_TIERS: readonly PassReward[] = [
   t('charm', 'caracal', 'Little caracal charm'), c(8000), t('underglow', 'amber', 'Amber underglow'), c(10000), t('horn', 'meow', 'Caracal horn'), k(75), t('wheels', 'turbine', 'Turbine wheels'), t('livery', 'caracal', 'Caracal livery'), c(15000), k(75),
   t('trim', 'cream', 'Cream leather'), c(20000), t('exhaust', 'valve', 'Valved exhaust'), t('underglow', 'spectrum', 'Slow spectrum underglow'), k(100), c(30000), t('kit', 'track', 'Track body kit'), t('spoiler', 'swan', 'Swan neck wing'), k(150), { type: 'car', car: 'suzaku' },
 ];
+export const SEASON = { number: 1, name: 'First Light' } as const;
 export const RANKS = [
   { name: 'ROOKIE', rp: 0, entry: 0 }, { name: 'STREET', rp: 800, entry: 15 }, { name: 'PRO', rp: 2500, entry: 35 }, { name: 'ELITE', rp: 6000, entry: 60 }, { name: 'APEX', rp: 12000, entry: 100 },
 ] as const;

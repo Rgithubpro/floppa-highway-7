@@ -2,7 +2,8 @@
 import * as THREE from 'three/webgpu';
 import { abs, attribute, cameraViewMatrix, float, fract, fwidth, max, mix, mx_noise_float, positionViewDirection, positionWorld, reflector, select, sin, smoothstep, step, texture, vec2, vec3 } from 'three/tsl';
 import { hash01 } from '../../core/math.ts';
-import { uRain, uTime, uWet } from '../../engine/uniforms.ts';
+import { uDay, uWet } from '../../engine/uniforms.ts';
+import { rainRings } from '../ripples.ts';
 import { DETAIL_LAYER } from '../../engine/frame.ts';
 import type { WorldContext, WorldPart } from '../part.ts';
 
@@ -30,13 +31,13 @@ export function createRoad({ scene, engine, route }: WorldContext): WorldPart {
   const nearestLine = lane.round().clamp(1, route.lanes - 1).mul(route.laneWidth).sub(route.edge), dash = smoothstep(0.02, 0.0, abs(fract(s.div(20)).sub(0.2)).sub(0.2)), worn = smoothstep(0.18, 0.5, near.z.mul(0.55).add(mid.mul(0.6))), paint = max(line(nearestLine, 0.075).mul(dash), max(line(route.edge, 0.1), line(-route.edge, 0.1))).mul(worn).clamp().toVar();
   const cover = route.sections.reduce((acc: any, x) => x.kind === 'tunnel' ? max(acc, smoothstep(x.from - 4, x.from + 45, s).mul(smoothstep(x.to + 4, x.to - 45, s))) : acc, float(0)), wet = (uWet as any).mul(cover.mul(0.82).oneMinus()).toVar(), puddle = smoothstep(0.52, 0.78, broad.mul(0.62).add(mid.mul(0.3)).add(track.mul(0.10)).add(wet.mul(0.18)).sub(near.z.mul(0.10))).mul(smoothstep(0.25, 0.9, wet)).toVar();
   const stone = near.z.mul(0.5).add(wide.z.mul(0.3)).add(0.55), base = mix(vec3(0.050, 0.050, 0.053), vec3(0.030, 0.030, 0.033), patch).mul(stone).mul(broad.mul(0.35).add(0.8)).mul(track.mul(-0.22).add(1)).mul(wide.w.mul(mid.smoothstep(0.45, 0.8)).mul(0.45).oneMinus()); m.colorNode = mix(mix(base, vec3(0.015), joint.mul(0.8)), vec3(0.62, 0.61, 0.57), paint).mul(wet.mul(-0.42).add(1));
-  const rough: any = mix(mix(float(0.92), float(0.42), wet).sub(track.mul(wet).mul(0.12)).add(near.z.mul(0.10)), float(0.055), puddle).sub(paint.mul(0.12)).clamp(0.05, 1).toVar() as any; m.roughnessNode = rough;
-  const ripple = vec2(sin(p.x.mul(31).add((uTime as any).mul(9))).mul(sin(p.y.mul(27).sub((uTime as any).mul(8)))), sin(p.y.mul(33).add((uTime as any).mul(10))).mul(sin(p.x.mul(29)))).mul(uRain).mul(0.05), bump = fine.mul(mix(float(0.95), float(0.10), puddle)).mul(wet.mul(-0.35).add(1)).add(ripple.mul(puddle));
+  const gutter = smoothstep(route.edge - 1.6, route.edge + 0.3, abs(d)), rough: any = mix(mix(float(0.92), mix(float(0.60), float(0.34), gutter), wet).sub(track.mul(wet).mul(0.12)).add(near.z.mul(0.10)), float(0.055), puddle).sub(paint.mul(0.12)).clamp(0.05, 1).toVar() as any; m.roughnessNode = rough;
+  const ripple = rainRings(), bump = fine.mul(mix(float(0.95), float(0.10), puddle)).mul(wet.mul(-0.35).add(1)).add(ripple.mul(puddle));
   const N: any = vec3(bump.x.mul(0.8), 1, bump.y.mul(0.8)).normalize(); m.normalNode = N.transformDirection(cameraViewMatrix) as any;
   if (!reflects) return { m, mirror: null };
   // The mirror: the scene seen from below the road, blurred by roughness and pulled into long vertical streaks, strongest at a low angle.
   const mirror = reflector({ resolutionScale: engine.preset.mirrorScale, generateMipmaps: true, bounces: false }); mirror.target.rotateX(-Math.PI / 2); scene.add(mirror.target); const uv0: any = mirror.uvNode, wob = bump.mul(vec2(0.020, 0.05)), tall = rough.mul(0.11).add(0.004), level = rough.mul(6.2), tap = (k: number) => (mirror as any).sample(uv0.add(wob).add(vec2(0, tall.mul(k)))).bias(level).rgb;
-  const image: any = tap(0).mul(0.3).add(tap(-0.6).mul(0.22)).add(tap(0.6).mul(0.22)).add(tap(1.4).mul(0.13)).add(tap(-1.4).mul(0.13)), face = (positionViewDirection as any).dot(N.transformDirection(cameraViewMatrix)).clamp(), fresnel = face.oneMinus().pow(5).mul(0.97).add(0.03); m.emissiveNode = image.min(9).mul(fresnel).mul(mix(wet.mul(0.62).add(0.03), float(1), puddle)).mul(rough.mul(0.45).oneMinus());
+  const image: any = tap(0).mul(0.3).add(tap(-0.6).mul(0.22)).add(tap(0.6).mul(0.22)).add(tap(1.4).mul(0.13)).add(tap(-1.4).mul(0.13)), face = (positionViewDirection as any).dot(N.transformDirection(cameraViewMatrix)).clamp(), fresnel = face.oneMinus().pow(5).mul(0.97).add(0.03); m.emissiveNode = image.min(9).mul(fresnel).mul(mix(wet.mul(0.62).add(0.03), float(1), puddle)).mul(rough.mul(0.45).oneMinus()).mul((uDay as any).mul(-0.55).add(1));
   m.userData.planarMirror = true; return { m, mirror }; };
   // In the region the ring is often far away; then a plain surface saves drawing everything twice.
   const { m, mirror } = surface(true), mesh = new THREE.Mesh(g, m), plain = route.keepOff ? new THREE.Mesh(g, surface(false).m) : null; if (plain) { plain.receiveShadow = true; plain.visible = false; scene.add(plain); } mesh.receiveShadow = true; mesh.frustumCulled = false; scene.add(mesh);
